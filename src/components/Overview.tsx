@@ -14,7 +14,7 @@ interface Props {
   onGoTab: (tab: Tab) => void
   location?: Location
   onSelectLocation?: (loc: Location) => void
-  onScrubChange?: (preview: { condition: Condition; isoTime: string } | null) => void
+  onScrubChange?: (preview: { condition: Condition; isoTime: string; step: number } | null) => void
 }
 
 export function Overview({ data, unit, onGoTab, location, onSelectLocation, onScrubChange }: Props) {
@@ -61,8 +61,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
 
   const scrubbed = scrubIdx !== null ? next6[scrubIdx] : null
   useEffect(() => {
-    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime } : null)
-  }, [scrubbed?.condition, scrubbed?.isoTime, onScrubChange])
+    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime, step: scrubIdx ?? 0 } : null)
+  }, [scrubbed?.condition, scrubbed?.isoTime, scrubIdx, onScrubChange])
   useEffect(() => () => onScrubChange?.(null), [onScrubChange])
 
   const [descIdx, setDescIdx] = useState<number | null>(null)

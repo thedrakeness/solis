@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 // Where the sun or moon's disc sits on screen, in viewport px
 export type BodySlot = { x: number; y: number; r: number }
@@ -41,14 +41,68 @@ function measureBottom() {
 // Linework: a warm parchment cream by night, like ink on an old star chart; white against the day sky
 const INK = { night: '#e6dcc4', day: '#ffffff' }
 
-type Node = Pt & { kind: 'open' | 'double' | 'body' }
+type Node = Pt & { kind: 'open' | 'double' | 'body'; ring: Ring }
 
-// A faint, still celestial chart centred on the sun or moon: a graduated dial, a ring
+// The rings turn like the plates of an astrolabe as the time scrubber moves: degrees per
+// hour ahead, each at its own rate, some against the others
+const RATES = { dial: 12, dots: -7, rete: 9, family: 5, band: -4, outer: 2.5 }
+type Ring = keyof typeof RATES
+
+// Eases the turn toward where the scrubber sits with a soft spring, so the rings drift
+// into place and settle with a touch of carry, then writes each ring's rotation directly
+function useTurn(turn: number, still: boolean, centre: Pt) {
+  const groups = useRef<Partial<Record<Ring, SVGGElement | null>>>({})
+  const state = useRef({ x: turn, v: 0, target: turn, raf: 0, last: 0 })
+  const c = useRef(centre)
+  c.current = centre
+
+  const paint = () => {
+    const { x } = state.current
+    for (const k of Object.keys(RATES) as Ring[]) {
+      groups.current[k]?.setAttribute('transform', `rotate(${(x * RATES[k]).toFixed(3)} ${c.current.x} ${c.current.y})`)
+    }
+  }
+
+  useLayoutEffect(paint)
+
+  useEffect(() => {
+    const st = state.current
+    st.target = turn
+    if (still) { st.x = turn; st.v = 0; paint(); return }
+    if (st.raf) return
+    st.last = performance.now()
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - st.last) / 1000)
+      st.last = now
+      // Slightly under-damped: a slow, weighty turn rather than a snap
+      const k = 9, damp = 5
+      st.v += ((st.target - st.x) * k - st.v * damp) * dt
+      st.x += st.v * dt
+      paint()
+      if (Math.abs(st.target - st.x) < 0.0005 && Math.abs(st.v) < 0.0005) {
+        st.x = st.target; st.v = 0; st.raf = 0; paint()
+        return
+      }
+      st.raf = requestAnimationFrame(step)
+    }
+    st.raf = requestAnimationFrame(step)
+  }, [turn, still])
+
+  useEffect(() => () => cancelAnimationFrame(state.current.raf), [])
+
+  return (k: Ring) => (el: SVGGElement | null) => { groups.current[k] = el }
+}
+
+// A faint celestial chart centred on the sun or moon: a graduated dial, a ring
 // of dots, a circle hanging from the dial down to the hourly card, a dotted meridian,
-// horizon and construction lines from above the screen. It sits over the 3D canvas,
+// horizon and construction lines from above the screen. Its rings turn as the time
+// scrubber moves and settle back when it's let go. It sits over the 3D canvas,
 // so the body's disc is masked out to read as in front.
-export function SkyChart({ body, masked, day }: { body: BodySlot; masked: boolean; day: boolean }) {
+export function SkyChart({ body, masked, day, turn = 0, still = false }: {
+  body: BodySlot; masked: boolean; day: boolean; turn?: number; still?: boolean
+}) {
   const id = useId()
+  const ringRef = useTurn(turn, still, { x: body.x, y: body.y })
   const [bottom, setBottom] = useState(measureBottom)
   useLayoutEffect(() => setBottom(measureBottom()), [body])
 
@@ -76,15 +130,43 @@ export function SkyChart({ body, masked, day }: { body: BodySlot; masked: boolea
   const rays = [-2, -1, 0, 1, 2].map(k => ({ x: c.x + k * W * 0.38, y: bottom }))
 
   // A handful of bodies and nodes on the rings, not every crossing
-  const at = (p: Pt | null, kind: Node['kind']) => (p ? { ...p, kind } : null)
+  const at = (p: Pt | null, kind: Node['kind'], ring: Ring) => (p ? { ...p, kind, ring } : null)
   const nodes = [
-    at({ x: c.x, y: top }, 'body'),
-    at({ x: c.x + family, y: c.y }, 'open'),
-    at(crossing(apex, rays[3], c, family, 'upper'), 'double'),
-    at(polar(c, family, 200), 'body'),
-    at(crossing(apex, rays[1], c, dotR, 'lower'), 'open'),
-    at(crossing(apex, rays[1], c, ring, 'upper'), 'double'),
+    at({ x: c.x, y: top }, 'body', 'dial'),
+    at({ x: c.x + family, y: c.y }, 'open', 'family'),
+    at(crossing(apex, rays[3], c, family, 'upper'), 'double', 'family'),
+    at(polar(c, family, 200), 'body', 'family'),
+    at(crossing(apex, rays[1], c, dotR, 'lower'), 'open', 'dots'),
+    at(crossing(apex, rays[1], c, ring, 'upper'), 'double', 'outer'),
   ].filter((p): p is Node => !!p && p.x > 8 && p.x < W - 8 && p.y > TOP_CLEAR && p.y < bottom)
+
+  // Faint additions that make the turning legible: hour marks on the family ring, a
+  // broken band between the dots and the family, an off-centre ecliptic, and points on the outer ring
+  const hourMarks = Array.from({ length: 24 }, (_, i) => {
+    const deg = i * 15
+    return { a: polar(c, family, deg), b: polar(c, family + (i % 6 === 0 ? 7 : 3.5), deg) }
+  })
+  const band = (dotR + family) / 2
+  const eclR = family * 0.74
+  const ecl = polar(c, family * 0.22, -70)
+  const outerPts = Array.from({ length: 12 }, (_, i) => polar(c, ring, i * 30 + 15))
+
+  const ringNodes = (k: Ring) => nodes.filter(p => p.ring === k)
+  const nodeMarks = (list: Node[]) => (
+    <>
+      <g opacity="0.18">
+        {list.filter(p => p.kind !== 'body').map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r="3.2" />
+            {p.kind === 'double' && <circle cx={p.x} cy={p.y} r="6.5" />}
+          </g>
+        ))}
+      </g>
+      <g opacity="0.26" fill={ink} stroke="none">
+        {list.filter(p => p.kind === 'body').map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2.4" />)}
+      </g>
+    </>
+  )
 
   // Full strength from the top of the screen, easing out just above the card
   const stop = (y: number) => Math.min(1, Math.max(0, y / H))
@@ -104,28 +186,43 @@ export function SkyChart({ body, masked, day }: { body: BodySlot; masked: boolea
       </defs>
       <g mask={`url(#${id}-mask)`} fill="none" stroke={ink} strokeWidth={day ? 1 : 0.75} strokeLinecap="round">
         <g opacity="0.07">
-          <circle cx={c.x} cy={c.y} r={ring} />
           {rays.map((p, i) => <line key={i} x1={apex.x} y1={apex.y} x2={p.x} y2={p.y} />)}
         </g>
         <circle cx={c.x} cy={top + hang} r={hang} opacity="0.08" />
-        <circle cx={c.x} cy={c.y} r={family} opacity="0.1" />
         <line x1="0" y1={c.y} x2={W} y2={c.y} opacity="0.09" />
         <line x1={c.x} y1="0" x2={c.x} y2={bottom} opacity="0.2" strokeWidth="1.3" strokeDasharray="0 6" />
         <circle cx={c.x} cy={c.y} r={limbOut} opacity="0.14" />
-        <g opacity="0.12" strokeWidth="0.55">
-          {ticks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
+
+        <g ref={ringRef('outer')}>
+          <circle cx={c.x} cy={c.y} r={ring} opacity="0.07" />
+          <g opacity="0.12" fill={ink} stroke="none">
+            {outerPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={i % 3 === 0 ? 1.8 : 1.1} />)}
+          </g>
+          {nodeMarks(ringNodes('outer'))}
         </g>
-        <circle cx={c.x} cy={c.y} r={dotR} opacity="0.2" strokeWidth="1.5" strokeDasharray="0 7" />
-        <g opacity="0.18">
-          {nodes.filter(p => p.kind !== 'body').map((p, i) => (
-            <g key={i}>
-              <circle cx={p.x} cy={p.y} r="3.2" />
-              {p.kind === 'double' && <circle cx={p.x} cy={p.y} r="6.5" />}
-            </g>
-          ))}
+        <g ref={ringRef('rete')}>
+          <circle cx={ecl.x} cy={ecl.y} r={eclR} opacity="0.07" strokeDasharray="1 5" />
+          <circle cx={ecl.x} cy={ecl.y} r="1.6" opacity="0.14" fill={ink} stroke="none" />
         </g>
-        <g opacity="0.26" fill={ink} stroke="none">
-          {nodes.filter(p => p.kind === 'body').map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2.4" />)}
+        <g ref={ringRef('family')}>
+          <circle cx={c.x} cy={c.y} r={family} opacity="0.1" />
+          <g opacity="0.1" strokeWidth="0.6">
+            {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
+          </g>
+          {nodeMarks(ringNodes('family'))}
+        </g>
+        <g ref={ringRef('band')}>
+          <circle cx={c.x} cy={c.y} r={band} opacity="0.06" strokeDasharray="18 10 2 10" />
+        </g>
+        <g ref={ringRef('dial')}>
+          <g opacity="0.12" strokeWidth="0.55">
+            {ticks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
+          </g>
+          {nodeMarks(ringNodes('dial'))}
+        </g>
+        <g ref={ringRef('dots')}>
+          <circle cx={c.x} cy={c.y} r={dotR} opacity="0.2" strokeWidth="1.5" strokeDasharray="0 7" />
+          {nodeMarks(ringNodes('dots'))}
         </g>
       </g>
     </svg>
