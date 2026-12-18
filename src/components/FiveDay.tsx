@@ -51,14 +51,14 @@ export function FiveDay({ data, unit }: Props) {
           {days.map((d, i) => (
             <g key={i}>
               <circle cx={x(i)} cy={y(d.hi)} r="2.5" fill="#fff" />
-              <text x={x(i)} y={y(d.hi) - 11} style={{ fill: 'var(--fg)' }} fontSize="14" fontWeight="500" textAnchor="middle" fontFamily="IBM Plex Mono">
+              <text x={x(i)} y={y(d.hi) - 11} style={{ fontFamily: 'var(--num)', fill: 'var(--fg)' }} fontSize="14" textAnchor="middle">
                 {formatTemp(d.hi, unit)}°
               </text>
               <circle cx={x(i)} cy={y(d.lo)} r="2" style={{ fill: 'rgba(var(--accent-rgb),0.85)' }} />
-              <text x={x(i)} y={y(d.lo) + 20} style={{ fill: 'rgba(var(--accent-rgb),0.95)' }} fontSize="13" fontWeight="500" textAnchor="middle" fontFamily="IBM Plex Mono">
+              <text x={x(i)} y={y(d.lo) + 20} style={{ fontFamily: 'var(--num)', fill: 'rgba(var(--accent-rgb),0.95)' }} fontSize="13" textAnchor="middle">
                 {formatTemp(d.lo, unit)}°
               </text>
-              <text x={x(i)} y={H - 4} fill="rgba(255,255,255,0.7)" fontSize="13" fontWeight="500" letterSpacing="2" textAnchor="middle" fontFamily="IBM Plex Mono">
+              <text x={x(i)} y={H - 4} fill="rgba(255,255,255,0.7)" fontSize="13" fontWeight="500" letterSpacing="2" textAnchor="middle" style={{ fontFamily: 'var(--sans)' }}>
                 {d.dayName.toUpperCase()}
               </text>
             </g>

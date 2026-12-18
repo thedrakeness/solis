@@ -144,7 +144,7 @@ export function MobileTimeScrubber({ hours, unit, scrubIdx, onScrub }: Props) {
             textAnchor="middle"
             fill={scrubIdx === i ? `${ACCENT}0.9)` : 'rgba(255,255,255,0.75)'}
             fontSize="10"
-            fontFamily="'IBM Plex Mono',monospace"
+            style={{ fontFamily: 'var(--sans)' }}
             letterSpacing="0.04em"
           >
             {i === 0 ? 'NOW' : formatHour(h.hour)}

@@ -79,7 +79,7 @@ export function MobileWeekTrend({ days, unit }: Props) {
             <text
               x={hiPts[i].x} y={hiPts[i].y - 9}
               textAnchor="middle" fill="rgba(255,255,255,0.85)"
-              fontSize="10" fontFamily="'IBM Plex Mono',monospace" fontWeight="500"
+              fontSize="10" style={{ fontFamily: 'var(--num)' }}
             >
               {formatTemp(d.hi, unit)}°
             </text>
@@ -88,7 +88,7 @@ export function MobileWeekTrend({ days, unit }: Props) {
             <text
               x={loPts[i].x} y={loPts[i].y + 13}
               textAnchor="middle" fill={`${ACCENT}0.85)`}
-              fontSize="10" fontFamily="'IBM Plex Mono',monospace" fontWeight="500"
+              fontSize="10" style={{ fontFamily: 'var(--num)' }}
             >
               {formatTemp(d.lo, unit)}°
             </text>
@@ -96,7 +96,7 @@ export function MobileWeekTrend({ days, unit }: Props) {
             <text
               x={xOf(i)} y={LABEL_Y}
               textAnchor="middle" fill="rgba(255,255,255,0.38)"
-              fontSize="8.5" fontFamily="'IBM Plex Mono',monospace" letterSpacing="0.04em"
+              fontSize="8.5" style={{ fontFamily: 'var(--sans)' }} letterSpacing="0.04em"
             >
               {d.isToday ? 'TODAY' : d.dayName.toUpperCase()}
             </text>

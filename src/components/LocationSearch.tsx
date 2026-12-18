@@ -152,7 +152,7 @@ export function LocationSearch({ currentLocation, onSelect, variant = 'topbar' }
 
   return (
     <div ref={ref} className="relative flex items-center gap-[14px]">
-      <span className="text-[rgba(255,255,255,0.4)] text-[32px] leading-none font-[family-name:var(--serif)]">·</span>
+      <span className="text-[rgba(255,255,255,0.4)] text-[32px] leading-none font-[family-name:var(--sans)]">·</span>
       <button className="topbar-loc-btn" onClick={() => setOpen(v => !v)} aria-haspopup="listbox" aria-expanded={open}>
         <span>{currentLocation.name}</span>
         <span className={`loc-chev text-[rgba(255,255,255,0.6)] inline-flex items-center${open ? ' open' : ''}`}>

@@ -70,15 +70,15 @@ export function Hourly({ data, unit }: Props) {
           <path d={fillD} fill="url(#tempFill)" />
           <path d={pathD} fill="none" style={{ stroke: 'var(--accent-bright)' }} strokeWidth="1.5" strokeLinecap="round" />
           <circle cx={x(hiIdx)} cy={y(temps[hiIdx])} r="3" fill="#fff" />
-          <text x={x(hiIdx)} y={y(temps[hiIdx]) - 10} style={{ fill: 'var(--fg)' }} fontSize="11" textAnchor="middle" fontFamily="IBM Plex Mono">
+          <text x={x(hiIdx)} y={y(temps[hiIdx]) - 10} style={{ fontFamily: 'var(--num)', fill: 'var(--fg)' }} fontSize="11" textAnchor="middle">
             {formatTemp(temps[hiIdx], unit)}°
           </text>
           <circle cx={x(loIdx)} cy={y(temps[loIdx])} r="3" style={{ fill: 'rgba(var(--accent-rgb),0.85)' }} />
-          <text x={x(loIdx)} y={y(temps[loIdx]) + 18} style={{ fill: 'rgba(var(--accent-rgb),0.95)' }} fontSize="11" textAnchor="middle" fontFamily="IBM Plex Mono">
+          <text x={x(loIdx)} y={y(temps[loIdx]) + 18} style={{ fontFamily: 'var(--num)', fill: 'rgba(var(--accent-rgb),0.95)' }} fontSize="11" textAnchor="middle">
             {formatTemp(temps[loIdx], unit)}°
           </text>
           {chartHours.map((h, i) => (
-            <text key={`x${i}`} x={x(i)} y={H - 4} fill="rgba(243,247,251,0.80)" fontSize="10" fontWeight="500" textAnchor="middle" fontFamily="IBM Plex Mono" letterSpacing="1">
+            <text key={`x${i}`} x={x(i)} y={H - 4} fill="rgba(243,247,251,0.80)" fontSize="10" fontWeight="500" textAnchor="middle" style={{ fontFamily: 'var(--sans)' }} letterSpacing="1">
               {i === 0 ? 'NOW' : formatHour(h.hour).replace(' ', '')}
             </text>
           ))}
@@ -97,7 +97,7 @@ export function Hourly({ data, unit }: Props) {
           {chartHours.map((_, i) => {
             if (i === hiIdx || i === loIdx) return null
             return (
-              <text key={`tl${i}`} x={x(i)} y={y(temps[i]) - 7} fill="rgba(243,247,251,0.80)" fontSize="10" fontWeight="500" textAnchor="middle" fontFamily="IBM Plex Mono">
+              <text key={`tl${i}`} x={x(i)} y={y(temps[i]) - 7} fill="rgba(243,247,251,0.80)" fontSize="10" textAnchor="middle" style={{ fontFamily: 'var(--num)' }}>
                 {formatTemp(temps[i], unit)}°
               </text>
             )
