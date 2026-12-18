@@ -45,7 +45,7 @@ type Node = Pt & { kind: 'open' | 'double' | 'body'; ring: Ring }
 
 // The rings turn like the plates of an astrolabe as the time scrubber moves: degrees per
 // hour ahead, each at its own rate, some against the others
-const RATES = { dial: 12, dots: -7, rete: 9, family: 5, band: -4, outer: 2.5 }
+const RATES = { dial: 12, dots: -7, rete: 9, family: 5, halo: -5, band: -4, outer: 2.5 }
 type Ring = keyof typeof RATES
 
 // Eases the turn toward where the scrubber sits with a soft spring, so the rings drift
@@ -149,6 +149,15 @@ export function SkyChart({ body, masked, day, turn = 0, still = false }: {
   const band = (dotR + family) / 2
   const eclR = family * 0.74
   const ecl = polar(c, family * 0.22, -70)
+  // A halo of dots just outside the family ring; it and the family ring also spin
+  // slowly all the time, in opposite directions
+  const halo = family * 1.25
+  const haloPts = Array.from({ length: 48 }, (_, i) => ({ ...polar(c, halo, i * 7.5), big: i % 12 === 0 }))
+  const spin = (dir: 1 | -1, secs: number) => ({
+    transformBox: 'view-box' as const,
+    transformOrigin: `${c.x}px ${c.y}px`,
+    animation: `chart-spin ${secs}s linear infinite${dir < 0 ? ' reverse' : ''}`,
+  })
   const outerPts = Array.from({ length: 12 }, (_, i) => polar(c, ring, i * 30 + 15))
 
   const ringNodes = (k: Ring) => nodes.filter(p => p.ring === k)
@@ -184,7 +193,7 @@ export function SkyChart({ body, masked, day, turn = 0, still = false }: {
           {masked && <circle cx={c.x} cy={c.y} r={body.r + 0.5} fill="#000" />}
         </mask>
       </defs>
-      <g mask={`url(#${id}-mask)`} fill="none" stroke={ink} strokeWidth={day ? 1 : 0.75} strokeLinecap="round">
+      <g mask={`url(#${id}-mask)`} fill="none" stroke={ink} strokeWidth={day ? 1.25 : 1} strokeLinecap="round">
         <g opacity="0.07">
           {rays.map((p, i) => <line key={i} x1={apex.x} y1={apex.y} x2={p.x} y2={p.y} />)}
         </g>
@@ -206,16 +215,24 @@ export function SkyChart({ body, masked, day, turn = 0, still = false }: {
         </g>
         <g ref={ringRef('family')}>
           <circle cx={c.x} cy={c.y} r={family} opacity="0.1" />
-          <g opacity="0.1" strokeWidth="0.6">
-            {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
+          <g className="chart-spin" style={spin(1, 360)}>
+            <g opacity="0.13" strokeWidth="0.85">
+              {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
+            </g>
+            {nodeMarks(ringNodes('family'))}
           </g>
-          {nodeMarks(ringNodes('family'))}
+        </g>
+        <g ref={ringRef('halo')}>
+          <circle cx={c.x} cy={c.y} r={halo} opacity="0.08" />
+          <g className="chart-spin" style={spin(-1, 300)} opacity="0.22" fill={ink} stroke="none">
+            {haloPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={p.big ? 2.2 : 1.1} />)}
+          </g>
         </g>
         <g ref={ringRef('band')}>
           <circle cx={c.x} cy={c.y} r={band} opacity="0.06" strokeDasharray="18 10 2 10" />
         </g>
         <g ref={ringRef('dial')}>
-          <g opacity="0.12" strokeWidth="0.55">
+          <g opacity="0.12" strokeWidth="0.75">
             {ticks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
           </g>
           {nodeMarks(ringNodes('dial'))}

@@ -71,6 +71,8 @@ button { font-family: inherit; }
 .weather-scene canvas { width: 100% !important; height: 100% !important; display: block; }
 /* Celestial-chart linework over the canvas, under the UI */
 .sky-chart { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+@keyframes chart-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chart-spin { animation: none !important; } }
 .weather-rain {
   position: absolute; inset: 0;
   opacity: 0;
@@ -1599,6 +1601,8 @@ button { font-family: inherit; }
   }
   .mob-overview .ov-temp,
   .mob-overview .ov-temp sup { color: var(--hero-fg, var(--fg)); transition: color 1.2s; }
+  /* Slightly see-through so the sky's colour softens the big numerals */
+  .mob-overview .ov-temp { opacity: 0.84; }
   .mob-overview .ov-cond { color: var(--hero-fg, rgba(255,255,255,0.88)); transition: color 1.2s; }
   /* ---- Time scrubber: a rounded glass track with a reticle knob on Now ---- */
   .mob-hero-scrubber { margin: 0 44px 12px; padding: 44px 0 22px; }
