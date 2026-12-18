@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import type { WeatherData, Unit, Tab, Location, Condition } from '../types'
-import { formatTemp, formatHour, isNightTod, localIso, todAt, condLabel, describeConditions, glyphBounds } from '../lib/utils'
+import { formatTemp, formatHour, isNightTod, localIso, todAt, condLabel, describeConditions } from '../lib/utils'
 import { Icons, CondIcon } from './Icons'
 import { LocationSearch } from './LocationSearch'
 import { MobileTimeScrubber } from './MobileTimeScrubber'
@@ -47,18 +47,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
     ? (scrubIdx === 0 ? 'Now' : formatHour(next6[scrubIdx].hour))
     : null
 
-  // Let the background scene preview the scrubbed hour
-  // The pill floats halfway between the condition label and the card's top edge
-  const condRef = useRef<HTMLSpanElement>(null)
-  const scrubbing = scrubIdx !== null
-  useLayoutEffect(() => {
-    const card = scrubberRef.current
-    const cond = condRef.current
-    if (!scrubbing || !card || !cond) return
-    const condBottom = glyphBounds(cond, cond.textContent ?? '').bottom
-    card.style.setProperty('--pill-lift', `${(card.getBoundingClientRect().top - condBottom) / 2 + card.clientTop}px`)
-  }, [scrubbing])
 
+  // Let the background scene preview the scrubbed hour
   const scrubbed = scrubIdx !== null ? next6[scrubIdx] : null
   useEffect(() => {
     onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime, step: scrubIdx ?? 0 } : null)
@@ -125,7 +115,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                 <div>
                   <div className="ov-temp"><RollingNumber value={formatTemp(displayed.temp, unit)} /><sup>°</sup></div>
                   <div className="ov-cond">
-                    <span className="ov-cond-label" ref={condRef}>{condLabel(displayed.condition)}</span>
+                    <span className="ov-cond-label">{condLabel(displayed.condition)}</span>
                     <span className="ov-cond-sep"> · </span>
                     {scrubLabel
                       ? <span className="ov-cond-feels">{scrubLabel}</span>
@@ -134,7 +124,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                   </div>
                   <button
                     type="button"
-                    className={`mob-details-btn${scrubbing ? ' scrub-hidden' : ''}`}
+                    className="mob-details-btn"
                     onClick={() => setDetailsOpen(true)}
                     aria-haspopup="dialog"
                   >
@@ -150,14 +140,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
 
           {/* Sits at the bottom of the hero on landing and scrolls away with it */}
           <div className="mob-hero-scrubber" ref={scrubberRef}>
-            {/* While scrubbing, grows and floats above the card showing the
-                selected hour so it's clear which time the hero is previewing */}
-            <div className={`mob-trend-pill${scrubLabel ? ' scrubbing' : ''}`}>
-              {scrubLabel ?? 'Hour by Hour'}
-            </div>
             <MobileTimeScrubber
               hours={next6}
-              unit={unit}
               scrubIdx={scrubIdx}
               onScrub={setScrubIdx}
             />
