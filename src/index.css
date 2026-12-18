@@ -1427,7 +1427,7 @@ button { font-family: inherit; }
   /* The 3D scene's sun/moon/clouds fill this slot; keep its space, hide the icon */
   .scene-ready .ov-icon-wrap { visibility: hidden; }
   /* Capped by width too, so three-digit and below-zero temperatures still fit */
-  .ov-temp { font-size: clamp(100px, min(19vh, 44vw), 176px); }
+  .ov-temp { font-size: clamp(108px, min(21vh, 46vw), 190px); }
   .ov-cond { position: static; white-space: normal; font-size: 20px; letter-spacing: 0.16em; text-align: center; margin-top: 24px; }
   .ov-cond-label { display: block; }
   .ov-cond-sep { display: none; }

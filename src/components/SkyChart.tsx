@@ -3,7 +3,56 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 // Where the sun or moon's disc sits on screen, in viewport px
 export type BodySlot = { x: number; y: number; r: number }
 
+// A cloud sprite on screen: centre and half-size in viewport px, its turn in degrees
+// (clockwise), and how much linework it hides (0–1)
+export type CloudBlob = { x: number; y: number; r: number; rot: number; a: number }
+
+// The scene's vapor texture baked to black, its brightness as alpha
+const VEIL_HREF = '/textures/vapor-veil.png'
+
 type Pt = { x: number; y: number }
+
+// Cuts the linework away wherever clouds sit, so the chart reads as behind them. The
+// clouds drift, so their soft shapes are redrawn into the chart's mask a few times a second.
+function useCloudMask(clouds?: () => CloudBlob[]) {
+  const group = useRef<SVGGElement>(null)
+  const read = useRef(clouds)
+  read.current = clouds
+  useEffect(() => {
+    let raf = 0, last = 0, shown = 0
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick)
+      if (now - last < 66) return
+      last = now
+      const g = group.current
+      const blobs = read.current?.() ?? []
+      if (!g || (blobs.length === 0 && shown === 0)) return
+      const pool = g.children
+      for (let i = 0; i < blobs.length; i++) {
+        const b = blobs[i]
+        let el = pool[i] as SVGImageElement | undefined
+        if (!el) {
+          el = document.createElementNS('http://www.w3.org/2000/svg', 'image')
+          el.setAttribute('href', VEIL_HREF)
+          el.setAttribute('preserveAspectRatio', 'none')
+          g.appendChild(el)
+        }
+        const r = Math.max(0, b.r)
+        el.setAttribute('x', (-r).toFixed(1))
+        el.setAttribute('y', (-r).toFixed(1))
+        el.setAttribute('width', (2 * r).toFixed(1))
+        el.setAttribute('height', (2 * r).toFixed(1))
+        el.setAttribute('transform', `translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${b.rot.toFixed(1)})`)
+        el.setAttribute('opacity', b.a.toFixed(3))
+      }
+      while (g.children.length > blobs.length) g.lastChild?.remove()
+      shown = blobs.length
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return group
+}
 
 // Where the line through a and b meets the circle; the upper or lower crossing
 function crossing(a: Pt, b: Pt, c: Pt, r: number, side: 'upper' | 'lower'): Pt | null {
@@ -97,11 +146,14 @@ function useTurn(turn: number, still: boolean, centre: Pt) {
 // of dots, a circle hanging from the dial down to the hourly card, a dotted meridian,
 // horizon and construction lines from above the screen. Its rings turn as the time
 // scrubber moves and settle back when it's let go. It sits over the 3D canvas,
-// so the body's disc is masked out to read as in front.
-export function SkyChart({ body, masked, day, turn = 0, still = false }: {
+// so the body's disc is masked out to read as in front, and the clouds' shapes are
+// masked out to read as in front of the chart.
+export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }: {
   body: BodySlot; masked: boolean; day: boolean; turn?: number; still?: boolean
+  clouds?: () => CloudBlob[]
 }) {
   const id = useId()
+  const cloudGroup = useCloudMask(clouds)
   const ringRef = useTurn(turn, still, { x: body.x, y: body.y })
   const [bottom, setBottom] = useState(measureBottom)
   useLayoutEffect(() => setBottom(measureBottom()), [body])
@@ -190,6 +242,7 @@ export function SkyChart({ body, masked, day, turn = 0, still = false }: {
         </linearGradient>
         <mask id={`${id}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
           <rect width={W} height={H} fill={`url(#${id}-fade)`} />
+          <g ref={cloudGroup} />
           {masked && <circle cx={c.x} cy={c.y} r={body.r + 0.5} fill="#000" />}
         </mask>
       </defs>

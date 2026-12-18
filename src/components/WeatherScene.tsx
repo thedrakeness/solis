@@ -7,7 +7,7 @@ import { glyphBounds, isNightTod } from '../lib/utils'
 import { DAYLIGHT } from '../lib/sky'
 import { RainDrops } from './RainDrops'
 import { SkyChart } from './SkyChart'
-import type { BodySlot } from './SkyChart'
+import type { BodySlot, CloudBlob } from './SkyChart'
 
 const Spline = lazy(() => import('@splinetool/react-spline'))
 
@@ -15,7 +15,7 @@ const SCENE_URL = 'https://prod.spline.design/UT9xI3COxa6CPtqv/scene.splinecode'
 
 // Spline objects whose states are named after a TOD / Condition value
 const TOD_OBJECTS = ['Sky Dome', 'SunRig', 'MoonRig', 'StarsTOD', 'Horizon Glow', 'SkyLight']
-const COND_OBJECTS = ['Moon', 'Lightning']
+const COND_OBJECTS = ['Lightning']
 
 // Clouds and the sky's grey tint stay in place; each material's opacity is bound
 // to a scene variable (0–100), so they fade in and out instead of scaling from
@@ -271,8 +271,10 @@ function applyState(app: Application, cond: Condition, tod: TOD, duration: numbe
   // The dawn and dusk skies still place the sun, so it's put away until it's really up
   const sunUp = tod !== 'dawn' && !isNightTod(tod)
   app.findObjectByName('Sun Flare')?.transition({ to: sunUp ? cond : 'storm', duration })
-  // Cloud cover hides the sun's rays (Sun Flare) but never shrinks the sun itself
-  app.findObjectByName('Sun')?.transition({ to: !sunUp ? 'storm' : cond === 'partly' || cond === 'cloudy' ? 'clear' : cond, duration })
+  // Cloud cover hides the sun's rays (Sun Flare) but never shrinks the sun or moon: in
+  // rain, storms and snow they stay up and show faintly through the clouds in front
+  app.findObjectByName('Sun')?.transition({ to: sunUp ? 'clear' : 'storm', duration })
+  app.findObjectByName('Moon')?.transition({ to: VEILED.includes(cond) ? 'cloudy' : cond, duration })
   // Overcast leaves the stars in place (dulled in fadeSky); heavier weather still clears them away
   app.findObjectByName('Stars')?.transition({ to: cond === 'cloudy' ? 'clear' : cond, duration })
   // The runtime can't see particle emitters, so snow sits in a group it can
@@ -344,8 +346,80 @@ const bodyY = new WeakMap<Application, Record<string, number>>()
 // Each body's visible disc ('Sun Core', 'Moon Core') in world units, before scaling
 const CORE: Record<string, number> = { SunBody: 96, MoonBody: 64 }
 
-// Rain, storm and snow cover hide the bodies, so the chart stops masking a disc that isn't there
-const BODY_OUT: Condition[] = ['clear', 'partly', 'cloudy']
+// Weather that puts the sun or moon behind the clouds rather than in front of them
+const VEILED: Condition[] = ['rain', 'storm', 'snow']
+
+// Where each cloud sprite lands on screen, so the chart's linework can pass behind the
+// clouds even though it's drawn over the canvas. Each group's opacity follows its scene
+// variable; strength is how much of the linework that group's clouds hide at full opacity.
+const CLOUD_VEILS = [
+  { group: 'CloudsDrift', variable: 'cloudsDriftAlpha', strength: 0.6 },
+  { group: 'CloudsLight', variable: 'cloudsLightAlpha', strength: 0.7 },
+  { group: 'CloudsGrey', variable: 'cloudsGreyAlpha', strength: 0.8 },
+  { group: 'CloudsDark', variable: 'cloudsDarkAlpha', strength: 0.9 },
+]
+
+// Just enough of the runtime's three.js objects to project the sprites
+type M4 = { elements: ArrayLike<number> }
+type Obj3D = {
+  name: string; type: string; visible: boolean; matrixWorld: M4
+  geometry?: { parameters?: { width?: number } }
+  traverse: (cb: (o: Obj3D) => void) => void
+  getObjectByName: (name: string) => Obj3D | undefined
+}
+type Cam3D = { projectionMatrix: M4; matrixWorldInverse: M4 }
+const internals = (app: Application) => app as unknown as { _scene?: Obj3D; _camera?: Partial<Cam3D> }
+
+const spriteCache = new WeakMap<Application, { variable: string; strength: number; sprites: Obj3D[] }[]>()
+function cloudSprites(app: Application) {
+  let groups = spriteCache.get(app)
+  if (!groups) {
+    const scene = internals(app)._scene
+    groups = CLOUD_VEILS.map(v => {
+      const sprites: Obj3D[] = []
+      scene?.getObjectByName(v.group)?.traverse(o => {
+        if (o.type === 'Mesh' && o.name.includes('Vapor') && o.geometry?.parameters?.width) sprites.push(o)
+      })
+      return { ...v, sprites }
+    })
+    spriteCache.set(app, groups)
+  }
+  return groups
+}
+
+const apply4 = (m: ArrayLike<number>, x: number, y: number, z: number) => [
+  m[0] * x + m[4] * y + m[8] * z + m[12],
+  m[1] * x + m[5] * y + m[9] * z + m[13],
+  m[2] * x + m[6] * y + m[10] * z + m[14],
+  m[3] * x + m[7] * y + m[11] * z + m[15],
+]
+
+function cloudBlobs(app: Application): CloudBlob[] {
+  const cam = internals(app)._camera
+  if (!cam?.projectionMatrix || !cam.matrixWorldInverse) return []
+  const P = cam.projectionMatrix.elements
+  const V = cam.matrixWorldInverse.elements
+  const W = window.innerWidth, H = window.innerHeight
+  const blobs: CloudBlob[] = []
+  for (const g of cloudSprites(app)) {
+    const alpha = Number(app.getVariable(g.variable) ?? 0) / 100
+    if (alpha <= 0.01) continue
+    for (const o of g.sprites) {
+      if (!o.visible) continue
+      const m = o.matrixWorld.elements
+      const [vx, vy, vz] = apply4(V, m[12], m[13], m[14])
+      const depth = -vz
+      if (depth <= 0) continue
+      const [cx, cy, , cw] = apply4(P, vx, vy, vz)
+      const scale = Math.hypot(m[0], m[1], m[2])
+      const r = ((o.geometry!.parameters!.width! * scale) / 2) * P[5] / depth * (H / 2)
+      // Screen y runs down, so the sprite's counter-clockwise turn reads clockwise
+      const rot = (-Math.atan2(m[1], m[0]) * 180) / Math.PI
+      blobs.push({ x: ((cx / cw + 1) / 2) * W, y: ((1 - cy / cw) / 2) * H, r, rot, a: alpha * g.strength })
+    }
+  }
+  return blobs
+}
 
 type Slots = Record<string, BodySlot>
 
@@ -539,7 +613,8 @@ export function WeatherScene({ tod, cond, lat, turn = 0 }: { tod: TOD; cond: Con
   // The chart centres on the moon by night and the sun by day
   const night = isNightTod(tod)
   const chartBody = slots?.[night ? 'MoonBody' : 'SunBody']
-  const bodyOut = BODY_OUT.includes(cond) && tod !== 'dawn'
+  // Before sunrise there's no disc in the sky to mask
+  const bodyOut = tod !== 'dawn'
 
   return (
     <div className={`weather-scene${ready ? ' ready' : ''}`} aria-hidden="true">
@@ -559,7 +634,10 @@ export function WeatherScene({ tod, cond, lat, turn = 0 }: { tod: TOD; cond: Con
         </Suspense>
       </SceneBoundary>
       {ready && chartBody && (
-        <SkyChart body={chartBody} masked={bodyOut} day={!night} turn={turn} still={reducedMotion()} />
+        <SkyChart
+          body={chartBody} masked={bodyOut} day={!night} turn={turn} still={reducedMotion()}
+          clouds={() => (app.current ? cloudBlobs(app.current) : [])}
+        />
       )}
       <RainDrops active={ready && (cond === 'rain' || cond === 'storm')} heavy={cond === 'storm'} still={reducedMotion()} />
     </div>
