@@ -9,10 +9,11 @@ interface Props {
   onScrub: (index: number | null) => void
 }
 
-// A rounded track with a reticle knob that rests on Now. Dragging slides the knob
-// with the finger, a chip floats above it with the hour it's nearest, and the hero
-// previews that hour. Letting go springs it back to Now.
+// A fat rounded track with a reticle knob riding inside it, resting on Now. Dragging
+// slides the knob with the finger, a chip floats above it with the hour it's nearest,
+// and the hero previews that hour. Letting go springs it back to Now.
 export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
+  // The knob's travel, measured to map a finger to an hour
   const trackRef = useRef<HTMLDivElement>(null)
   // Where the knob sits along the track, 0–1; follows the finger, not the detents
   const [pos, setPos] = useState(0)
@@ -76,19 +77,21 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
       aria-valuenow={idx}
       aria-valuetext={label}
     >
-      <div className="time-scrub-track" ref={trackRef}>
+      <div className="time-scrub-track">
         <div className="time-scrub-fill" />
-        {hours.map((_, i) => (
-          <span
-            key={i}
-            className={`time-scrub-detent${i <= idx && scrubIdx !== null ? ' passed' : ''}`}
-            style={{ left: `${(i / last) * 100}%` }}
-          />
-        ))}
-        <div className="time-scrub-knob">
-          <div className="time-scrub-chip">{label}</div>
-          <span className="time-scrub-reticle" />
-          <span className="time-scrub-core" />
+        <div className="time-scrub-rail" ref={trackRef}>
+          {hours.map((_, i) => (
+            <span
+              key={i}
+              className={`time-scrub-detent${i <= idx && scrubIdx !== null ? ' passed' : ''}`}
+              style={{ left: `${(i / last) * 100}%` }}
+            />
+          ))}
+          <div className="time-scrub-knob">
+            <div className="time-scrub-chip">{label}</div>
+            <span className="time-scrub-reticle" />
+            <span className="time-scrub-core" />
+          </div>
         </div>
       </div>
     </div>
