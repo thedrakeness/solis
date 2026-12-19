@@ -26,6 +26,10 @@ export const STORAGE_KEYS = {
 } as const
 
 // WMO weather interpretation codes → app condition type
+// Where a dry sky's weighted cloud cover (0–1) turns partly cloudy, then cloudy
+export const PARTLY_FROM = 0.2
+export const CLOUDY_FROM = 0.7
+
 export const WMO_MAP: Record<number, Condition> = {
   0: 'clear',
   1: 'partly', 2: 'partly',

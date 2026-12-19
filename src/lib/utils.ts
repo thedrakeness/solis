@@ -94,7 +94,11 @@ export function condDesc(c: Condition): string {
   return descs[c]
 }
 
-export function condLabel(c: Condition): string {
+// A cloudy sky that still lets some light through reads as mostly cloudy
+const OVERCAST_FROM = 0.85
+
+export function condLabel(c: Condition, cover?: number): string {
+  if (c === 'cloudy' && cover !== undefined && cover < OVERCAST_FROM) return 'Mostly Cloudy'
   const labels: Record<Condition, string> = {
     clear: 'Clear',
     partly: 'Partly Cloudy',

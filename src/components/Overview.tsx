@@ -14,7 +14,7 @@ interface Props {
   onGoTab: (tab: Tab) => void
   location?: Location
   onSelectLocation?: (loc: Location) => void
-  onScrubChange?: (preview: { condition: Condition; isoTime: string } | null) => void
+  onScrubChange?: (preview: { condition: Condition; cover: number; isoTime: string } | null) => void
 }
 
 export function Overview({ data, unit, onGoTab, location, onSelectLocation, onScrubChange }: Props) {
@@ -41,6 +41,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
     ...current,
     temp: scrubHours[scrubIdx].temp,
     condition: scrubHours[scrubIdx].condition,
+    cover: scrubHours[scrubIdx].cover,
     windSpeed: scrubHours[scrubIdx].windSpeed,
     precipProb: scrubHours[scrubIdx].precipProb,
   } : current
@@ -53,8 +54,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
   // Let the background scene preview the scrubbed hour
   const scrubbed = scrubIdx !== null ? scrubHours[scrubIdx] : null
   useEffect(() => {
-    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime } : null)
-  }, [scrubbed?.condition, scrubbed?.isoTime, onScrubChange])
+    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, cover: scrubbed.cover, isoTime: scrubbed.isoTime } : null)
+  }, [scrubbed?.condition, scrubbed?.cover, scrubbed?.isoTime, onScrubChange])
   useEffect(() => () => onScrubChange?.(null), [onScrubChange])
 
   const [descIdx, setDescIdx] = useState<number | null>(null)
@@ -117,7 +118,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                 <div>
                   <div className="ov-temp"><RollingNumber value={formatTemp(displayed.temp, unit)} /><sup>°</sup></div>
                   <div className="ov-cond">
-                    <span className="ov-cond-label">{condLabel(displayed.condition)}</span>
+                    <span className="ov-cond-label">{condLabel(displayed.condition, displayed.cover)}</span>
                     <span className="ov-cond-sep"> · </span>
                     {scrubLabel
                       ? <span className="ov-cond-feels">{scrubLabel}</span>
@@ -197,7 +198,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                   {formatTemp(displayed.temp, unit)}<sup>°</sup>
                 </div>
                 <div className="ov-cond">
-                  <span className="ov-cond-label">{condLabel(displayed.condition)}</span>
+                  <span className="ov-cond-label">{condLabel(displayed.condition, displayed.cover)}</span>
                   <span className="ov-cond-sep"> · </span>
                   {scrubLabel
                     ? <span className="ov-cond-feels">{scrubLabel}</span>

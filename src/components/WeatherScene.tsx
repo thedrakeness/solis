@@ -5,6 +5,7 @@ import type { Condition, TOD } from '../types'
 import { moonIllumination, moonPhase } from '../lib/moon'
 import { glyphBounds, isNightTod } from '../lib/utils'
 import { DAYLIGHT } from '../lib/sky'
+import { CLOUDY_FROM, PARTLY_FROM } from '../constants'
 import { RainDrops } from './RainDrops'
 import { SkyChart } from './SkyChart'
 import type { BodySlot, CloudBlob } from './SkyChart'
@@ -19,14 +20,32 @@ const COND_OBJECTS = ['Lightning']
 
 // Clouds and the sky's grey tint stay in place; each material's opacity is bound
 // to a scene variable (0–100), so they fade in and out instead of scaling from
-// the origin. Conditions a layer doesn't list leave it at 0.
-const SKY_LAYERS: { object: string; variable: string; alpha: Partial<Record<Condition, number>> }[] = [
-  { object: 'CloudsDrift', variable: 'cloudsDriftAlpha', alpha: { clear: 100, partly: 100 } },
-  { object: 'CloudsLight', variable: 'cloudsLightAlpha', alpha: { partly: 100, cloudy: 100 } },
-  { object: 'CloudsGrey', variable: 'cloudsGreyAlpha', alpha: { cloudy: 100, snow: 100 } },
+// the origin. Conditions a layer doesn't list leave it at 0. A dry sky's layers
+// also follow its cloud cover: a function gets how far the cover sits through
+// its condition's band (0 at the band's light end, 1 at its heavy end).
+type LayerAlpha = number | ((band: number) => number)
+const SKY_LAYERS: { object: string; variable: string; alpha: Partial<Record<Condition, LayerAlpha>> }[] = [
+  // A nearly cloudless sky keeps a few drifting clouds; the last of them thin out as it greys over
+  { object: 'CloudsDrift', variable: 'cloudsDriftAlpha', alpha: { clear: b => lerp(45, 100, b), partly: 100, cloudy: b => lerp(55, 0, b) } },
+  { object: 'CloudsLight', variable: 'cloudsLightAlpha', alpha: { partly: b => lerp(35, 100, b), cloudy: 100 } },
+  { object: 'CloudsGrey', variable: 'cloudsGreyAlpha', alpha: { cloudy: b => lerp(35, 100, b), snow: 100 } },
   { object: 'CloudsDark', variable: 'cloudsDarkAlpha', alpha: { rain: 100, storm: 100 } },
-  { object: 'Sky Overcast', variable: 'overcastAlpha', alpha: { cloudy: 90, rain: 90, storm: 85, snow: 50 } },
+  // A mostly cloudy sky is only tinted lightly grey, so the sun still reads through it
+  { object: 'Sky Overcast', variable: 'overcastAlpha', alpha: { cloudy: b => lerp(30, 90, b), rain: 90, storm: 85, snow: 50 } },
 ]
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+
+// How far a dry sky's cover sits through its condition's band; other conditions sit at its heavy end
+function coverBand(cond: Condition, cover: number) {
+  if (cond === 'clear') return clamp01(cover / PARTLY_FROM)
+  if (cond === 'partly') return clamp01((cover - PARTLY_FROM) / (CLOUDY_FROM - PARTLY_FROM))
+  if (cond === 'cloudy') return clamp01((cover - CLOUDY_FROM) / (1 - CLOUDY_FROM))
+  return 1
+}
+
+const layerAlpha = (a: LayerAlpha | undefined, band: number) => (typeof a === 'function' ? a(band) : a ?? 0)
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
 
@@ -200,21 +219,24 @@ function styleSun(app: Application) {
 }
 
 // Fades from wherever each layer currently is, so scrubbing mid-fade never jumps
-function fadeSky(app: Application, cond: Condition, tod: TOD, duration: number, alphas: Map<string, number>, frame: { id: number }) {
+function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, duration: number, alphas: Map<string, number>, frame: { id: number }) {
   cancelAnimationFrame(frame.id)
+  const band = coverBand(cond, cover)
   const layers = SKY_LAYERS.map(l => ({
     ...l,
     obj: app.findObjectByName(l.object),
     from: alphas.get(l.variable) ?? 0,
-    to: l.alpha[cond] ?? 0,
+    to: layerAlpha(l.alpha[cond], band),
   }))
   const whiteFrom = alphas.get('cloudsWhite') ?? 0
   const sunny = (cond === 'clear' || cond === 'partly') && !isNightTod(tod)
   const whiteTo = cond === 'cloudy' || sunny ? 1 : 0
   const coronaFrom = alphas.get('sunCorona') ?? 1
   const starsFrom = alphas.get('starsBright') ?? 1
-  const starsTo = cond === 'cloudy' ? STAR_DULL : 1
-  const coronaTo = cond === 'clear' ? 1 : 0
+  // Stars dull as a cloudy night greys over
+  const starsTo = cond === 'cloudy' ? lerp(0.85, STAR_DULL, band) : 1
+  // The corona fades as a partly cloudy sky fills in
+  const coronaTo = cond === 'clear' ? 1 : cond === 'partly' ? lerp(0.8, 0, band) : 0
   const daylight = DAYLIGHT[tod]
   const overcast = OVERCAST_GLOW[cond]
   const glows = !settledScenes.has(app) ? [] : [
@@ -503,7 +525,7 @@ async function hasWebGPU() {
 }
 
 // 3D sky layered over the CSS <Sky>, which stays as the fallback while loading
-export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; lat: number }) {
+export function WeatherScene({ tod, cond, cover, lat }: { tod: TOD; cond: Condition; cover: number; lat: number }) {
   const app = useRef<Application | null>(null)
   const [ready, setReady] = useState(false)
   const [supported, setSupported] = useState(false)
@@ -533,8 +555,8 @@ export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; la
     lastBody.current = bodyUp(tod)
     const duration = reducedMotion() ? 0 : swap ? 450 : 1200
     applyState(app.current, cond, tod, duration)
-    fadeSky(app.current, cond, tod, duration, skyAlphas.current, skyFrame.current)
-  }, [cond, tod, ready])
+    fadeSky(app.current, cond, cover, tod, duration, skyAlphas.current, skyFrame.current)
+  }, [cond, cover, tod, ready])
 
   useEffect(() => () => cancelAnimationFrame(skyFrame.current.id), [])
 
@@ -550,8 +572,8 @@ export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; la
   // The sun's colours and the grey tints wait for the shaders to settle, then
   // ease into the current sky. Tied to each loaded
   // scene, since a remount loads a new one
-  const latest = useRef({ cond, tod })
-  latest.current = { cond, tod }
+  const latest = useRef({ cond, cover, tod })
+  latest.current = { cond, cover, tod }
   const cancelLoadSteps = useRef(() => {})
   useEffect(() => () => cancelLoadSteps.current(), [])
   const afterLoad = (a: Application) => {
@@ -560,7 +582,7 @@ export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; la
       if (app.current !== a) return
       styleSun(a)
       settledScenes.add(a)
-      fadeSky(a, latest.current.cond, latest.current.tod, reducedMotion() ? 0 : 400, skyAlphas.current, skyFrame.current)
+      fadeSky(a, latest.current.cond, latest.current.cover, latest.current.tod, reducedMotion() ? 0 : 400, skyAlphas.current, skyFrame.current)
     })
   }
 
@@ -624,7 +646,7 @@ export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; la
             onLoad={(a) => {
               app.current = a
               applyState(a, cond, tod, 0)
-              fadeSky(a, cond, tod, 0, skyAlphas.current, skyFrame.current)
+              fadeSky(a, cond, cover, tod, 0, skyAlphas.current, skyFrame.current)
               setSlots(placeBodies(a))
               setReady(true)
               afterLoad(a)

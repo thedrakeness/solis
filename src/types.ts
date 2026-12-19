@@ -18,6 +18,8 @@ export interface HourData {
   isoTime: string
   temp: number
   condition: Condition
+  /** How heavy the sky looks, 0–1: cloud cover weighted by height (see skyFrom) */
+  cover: number
   precipProb: number
   windSpeed: number
 }
@@ -37,6 +39,8 @@ export interface CurrentData {
   temp: number
   feelsLike: number
   condition: Condition
+  /** How heavy the sky looks, 0–1: cloud cover weighted by height (see skyFrom) */
+  cover: number
   windSpeed: number
   windDir: string
   windDeg: number

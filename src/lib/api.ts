@@ -1,6 +1,6 @@
 import type { Condition, WeatherData, Location, MonthSummary } from '../types'
 import { getWindDir, aqiLabel, dayName, dateStr, monthName } from './utils'
-import { WMO_MAP, COND_DESCS } from '../constants'
+import { PARTLY_FROM, CLOUDY_FROM, WMO_MAP, COND_DESCS } from '../constants'
 
 const FORECAST_BASE  = import.meta.env.VITE_FORECAST_URL  ?? 'https://api.open-meteo.com/v1'
 const GEOCODING_BASE = import.meta.env.VITE_GEOCODING_URL ?? 'https://geocoding-api.open-meteo.com/v1'
@@ -9,6 +9,27 @@ const ARCHIVE_BASE   = import.meta.env.VITE_ARCHIVE_URL   ?? 'https://archive-ap
 
 function wmo(code: number): Condition {
   return WMO_MAP[code] ?? 'clear'
+}
+
+// Low cloud blocks the sun; mid cloud dims it; thin high cloud barely does. Open-Meteo
+// counts all three as cover, so a sky of high cloud reads 100% "overcast" while the
+// sun shines through. Each layer is weighted by how much it darkens the sky, and the
+// layers overlap at random: the weighted fractions combine as independent coverage.
+const LAYER_WEIGHT = { low: 1, mid: 0.5, high: 0.2 }
+// What each condition stands for when the cover is missing
+const DEFAULT_COVER: Record<Condition, number> = { clear: 0.1, partly: 0.45, cloudy: 1, rain: 1, storm: 1, snow: 1 }
+const FOG = [45, 48]
+
+const pct = (v: unknown) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : null)
+
+export function skyFrom(code: number, low: unknown, mid: unknown, high: unknown): { condition: Condition; cover: number } {
+  const c = wmo(code)
+  const [l, m, h] = [pct(low), pct(mid), pct(high)]
+  if (l === null || m === null || h === null || FOG.includes(code)) return { condition: c, cover: DEFAULT_COVER[c] }
+  const cover = 1 - (1 - l * LAYER_WEIGHT.low) * (1 - m * LAYER_WEIGHT.mid) * (1 - h * LAYER_WEIGHT.high)
+  // Rain, storms and snow keep their own look; only a dry sky is re-read from its cover
+  if (c !== 'clear' && c !== 'partly' && c !== 'cloudy') return { condition: c, cover }
+  return { condition: cover >= CLOUDY_FROM ? 'cloudy' : cover >= PARTLY_FROM ? 'partly' : 'clear', cover }
 }
 
 function condDesc(c: Condition, seed: number): string {
@@ -49,8 +70,8 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
   const params = new URLSearchParams({
     latitude: String(loc.lat),
     longitude: String(loc.lon),
-    current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
-    hourly: 'temperature_2m,precipitation_probability,weather_code,wind_speed_10m',
+    current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_direction_10m',
+    hourly: 'temperature_2m,precipitation_probability,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset',
     temperature_unit: unitTemp,
     wind_speed_unit: 'mph',
@@ -91,7 +112,7 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
       hour: new Date(isoTime).getHours(),
       isoTime,
       temp: Math.round(hourly.temperature_2m[idx]),
-      condition: wmo(hourly.weather_code[idx]),
+      ...skyFrom(hourly.weather_code[idx], hourly.cloud_cover_low?.[idx], hourly.cloud_cover_mid?.[idx], hourly.cloud_cover_high?.[idx]),
       precipProb: (hourly.precipitation_probability[idx] as number) ?? 0,
       windSpeed: Math.round(hourly.wind_speed_10m[idx]),
     }
@@ -119,7 +140,7 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
   const current = {
     temp: Math.round(cur.temperature_2m),
     feelsLike: Math.round(cur.apparent_temperature),
-    condition: wmo(cur.weather_code),
+    ...skyFrom(cur.weather_code, cur.cloud_cover_low, cur.cloud_cover_mid, cur.cloud_cover_high),
     windSpeed: Math.round(cur.wind_speed_10m),
     windDir: getWindDir(cur.wind_direction_10m),
     windDeg: cur.wind_direction_10m,
