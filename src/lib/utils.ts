@@ -97,8 +97,17 @@ export function condDesc(c: Condition): string {
 // A cloudy sky that still lets some light through reads as mostly cloudy
 const OVERCAST_FROM = 0.85
 
-export function condLabel(c: Condition, cover?: number): string {
+// Rain and snow are called light or heavy at the ends of their strength
+const LIGHT_BELOW = 0.3
+const HEAVY_FROM = 0.75
+
+export function condLabel(c: Condition, cover?: number, precip?: number): string {
   if (c === 'cloudy' && cover !== undefined && cover < OVERCAST_FROM) return 'Mostly Cloudy'
+  if ((c === 'rain' || c === 'snow') && precip !== undefined && precip > 0) {
+    const kind = c === 'rain' ? 'Rain' : 'Snow'
+    if (precip < LIGHT_BELOW) return `Light ${kind}`
+    if (precip >= HEAVY_FROM) return `Heavy ${kind}`
+  }
   const labels: Record<Condition, string> = {
     clear: 'Clear',
     partly: 'Partly Cloudy',

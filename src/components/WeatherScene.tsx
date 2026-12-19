@@ -6,7 +6,7 @@ import { moonIllumination, moonPhase } from '../lib/moon'
 import { glyphBounds, isNightTod } from '../lib/utils'
 import { DAYLIGHT } from '../lib/sky'
 import { CLOUDY_FROM, PARTLY_FROM } from '../constants'
-import { RainDrops } from './RainDrops'
+import { Precipitation } from './Precipitation'
 import { SkyChart } from './SkyChart'
 import type { BodySlot, CloudBlob } from './SkyChart'
 
@@ -27,21 +27,29 @@ type LayerAlpha = number | ((band: number) => number)
 const SKY_LAYERS: { object: string; variable: string; alpha: Partial<Record<Condition, LayerAlpha>> }[] = [
   // A nearly cloudless sky keeps a few drifting clouds; the last of them thin out as it greys over
   { object: 'CloudsDrift', variable: 'cloudsDriftAlpha', alpha: { clear: b => lerp(45, 100, b), partly: 100, cloudy: b => lerp(55, 0, b) } },
-  { object: 'CloudsLight', variable: 'cloudsLightAlpha', alpha: { partly: b => lerp(35, 100, b), cloudy: 100 } },
-  { object: 'CloudsGrey', variable: 'cloudsGreyAlpha', alpha: { cloudy: b => lerp(35, 100, b), snow: 100 } },
-  { object: 'CloudsDark', variable: 'cloudsDarkAlpha', alpha: { rain: 100, storm: 100 } },
-  // A mostly cloudy sky is only tinted lightly grey, so the sun still reads through it
-  { object: 'Sky Overcast', variable: 'overcastAlpha', alpha: { cloudy: b => lerp(30, 90, b), rain: 90, storm: 85, snow: 50 } },
+  { object: 'CloudsLight', variable: 'cloudsLightAlpha', alpha: { partly: b => lerp(35, 100, b), cloudy: 100, snow: b => lerp(45, 100, b) } },
+  { object: 'CloudsGrey', variable: 'cloudsGreyAlpha', alpha: { cloudy: b => lerp(35, 100, b), snow: b => lerp(30, 100, b) } },
+  { object: 'CloudsDark', variable: 'cloudsDarkAlpha', alpha: { rain: b => lerp(50, 100, b), storm: 100 } },
+  // A mostly cloudy sky is only tinted lightly grey, so the sun still reads through
+  // it; so is a shower or flurry under a broken sky
+  { object: 'Sky Overcast', variable: 'overcastAlpha', alpha: { cloudy: b => lerp(30, 90, b), rain: b => lerp(30, 90, b), storm: 85, snow: b => lerp(25, 85, b) } },
 ]
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+
+// Below this cover, rain or snow falls from a sky with breaks in it
+const WET_BROKEN = 0.35
+// Up to this far through its band, a shower's sky is open enough for the sun's rays
+const SUN_SHOWER = 0.4
 
 // How far a dry sky's cover sits through its condition's band; other conditions sit at its heavy end
 function coverBand(cond: Condition, cover: number) {
   if (cond === 'clear') return clamp01(cover / PARTLY_FROM)
   if (cond === 'partly') return clamp01((cover - PARTLY_FROM) / (CLOUDY_FROM - PARTLY_FROM))
   if (cond === 'cloudy') return clamp01((cover - CLOUDY_FROM) / (1 - CLOUDY_FROM))
+  // Rain and snow under a broken sky lighten it; storms are always dark
+  if (cond === 'rain' || cond === 'snow') return clamp01((cover - WET_BROKEN) / (1 - WET_BROKEN))
   return 1
 }
 
@@ -114,12 +122,14 @@ function setStarsBright(app: Application, bright: number) {
 }
 
 // The overcast tint is a lit layer, so the runtime ignores its colour; its glow
-// sets how light the grey reads. Overcast and rain are a soft grey by day that
-// deepens to a dark grey at night. Storm and snow keep the scene's own glow.
+// sets how light the grey reads. Overcast, rain and snow are a soft grey by day that
+// deepens to a dark grey at night. Storms keep the scene's own glow.
 const OVERCAST = /^Sky Overcast$/
 const OVERCAST_GLOW: Partial<Record<Condition, { day: number; night: number }>> = {
   cloudy: { day: 0.6, night: 0.14 },
   rain: { day: 0.5, night: 0.12 },
+  // A snowy sky is a pale grey by day
+  snow: { day: 0.66, night: 0.15 },
 }
 // Rain clouds lift from near black to slate by day; storm clouds stay dark
 const RAIN_CLOUD = /^CloudDark \d Vapor/
@@ -287,12 +297,14 @@ function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, dur
 // Which body is in the sky: the moon by night, nothing before sunrise, the sun by day
 const bodyUp = (t: TOD) => (isNightTod(t) ? 'moon' : t === 'dawn' ? 'none' : 'sun')
 
-function applyState(app: Application, cond: Condition, tod: TOD, duration: number) {
+function applyState(app: Application, cond: Condition, cover: number, tod: TOD, duration: number) {
   for (const name of TOD_OBJECTS) app.findObjectByName(name)?.transition({ to: tod, duration })
   for (const name of COND_OBJECTS) app.findObjectByName(name)?.transition({ to: cond, duration })
   // The dawn and dusk skies still place the sun, so it's put away until it's really up
   const sunUp = tod !== 'dawn' && !isNightTod(tod)
-  app.findObjectByName('Sun Flare')?.transition({ to: sunUp ? cond : 'storm', duration })
+  // A sun shower keeps some of the sun's rays, as a partly cloudy sky does
+  const sunShower = cond === 'rain' && coverBand(cond, cover) <= SUN_SHOWER
+  app.findObjectByName('Sun Flare')?.transition({ to: !sunUp ? 'storm' : sunShower ? 'partly' : cond, duration })
   // Cloud cover hides the sun's rays (Sun Flare) but never shrinks the sun or moon: in
   // rain, storms and snow they stay up and show faintly through the clouds in front
   app.findObjectByName('Sun')?.transition({ to: sunUp ? 'clear' : 'storm', duration })
@@ -525,7 +537,10 @@ async function hasWebGPU() {
 }
 
 // 3D sky layered over the CSS <Sky>, which stays as the fallback while loading
-export function WeatherScene({ tod, cond, cover, lat }: { tod: TOD; cond: Condition; cover: number; lat: number }) {
+// Thunderstorms always pour
+const STORM_RAIN = 0.85
+
+export function WeatherScene({ tod, cond, cover, precip, lat }: { tod: TOD; cond: Condition; cover: number; precip: number; lat: number }) {
   const app = useRef<Application | null>(null)
   const [ready, setReady] = useState(false)
   const [supported, setSupported] = useState(false)
@@ -554,7 +569,7 @@ export function WeatherScene({ tod, cond, cover, lat }: { tod: TOD; cond: Condit
     const swap = bodyUp(tod) !== lastBody.current
     lastBody.current = bodyUp(tod)
     const duration = reducedMotion() ? 0 : swap ? 450 : 1200
-    applyState(app.current, cond, tod, duration)
+    applyState(app.current, cond, cover, tod, duration)
     fadeSky(app.current, cond, cover, tod, duration, skyAlphas.current, skyFrame.current)
   }, [cond, cover, tod, ready])
 
@@ -645,7 +660,7 @@ export function WeatherScene({ tod, cond, cover, lat }: { tod: TOD; cond: Condit
             scene={SCENE_URL}
             onLoad={(a) => {
               app.current = a
-              applyState(a, cond, tod, 0)
+              applyState(a, cond, cover, tod, 0)
               fadeSky(a, cond, cover, tod, 0, skyAlphas.current, skyFrame.current)
               setSlots(placeBodies(a))
               setReady(true)
@@ -660,7 +675,11 @@ export function WeatherScene({ tod, cond, cover, lat }: { tod: TOD; cond: Condit
           clouds={() => (app.current ? cloudBlobs(app.current) : [])}
         />
       )}
-      <RainDrops active={ready && (cond === 'rain' || cond === 'storm')} heavy={cond === 'storm'} still={reducedMotion()} />
+      <Precipitation
+        kind={!ready ? null : cond === 'rain' || cond === 'storm' ? 'rain' : cond === 'snow' ? 'snow' : null}
+        level={cond === 'storm' ? Math.max(precip, STORM_RAIN) : precip}
+        still={reducedMotion()}
+      />
     </div>
   )
 }

@@ -32,6 +32,28 @@ export function skyFrom(code: number, low: unknown, mid: unknown, high: unknown)
   return { condition: cover >= CLOUDY_FROM ? 'cloudy' : cover >= PARTLY_FROM ? 'partly' : 'clear', cover }
 }
 
+// How hard each code's rain or snow falls, 0–1: drizzle, light, moderate, heavy
+const CODE_PRECIP: Record<number, number> = {
+  51: 0.1, 53: 0.2, 55: 0.3, 56: 0.15, 57: 0.3,
+  61: 0.3, 63: 0.55, 65: 0.9, 66: 0.35, 67: 0.8,
+  80: 0.35, 81: 0.6, 82: 0.95,
+  71: 0.25, 73: 0.55, 75: 0.9, 77: 0.15, 85: 0.35, 86: 0.8,
+  95: 0.8, 96: 0.9, 99: 1,
+}
+// Water per hour, in inches, that counts as falling at full strength. Snow is
+// measured as melted water, so far less of it makes a heavy snowfall
+const HEAVY_RAIN_IN = 0.3
+const HEAVY_SNOW_IN = 0.1
+
+// The code says what kind of rain or snow; the hour's amount can raise it
+export function precipLevel(code: number, condition: Condition, amount: unknown): number {
+  const fromCode = CODE_PRECIP[code] ?? 0
+  if (condition !== 'rain' && condition !== 'storm' && condition !== 'snow') return 0
+  const water = typeof amount === 'number' && isFinite(amount) ? amount : 0
+  const fromAmount = water / (condition === 'snow' ? HEAVY_SNOW_IN : HEAVY_RAIN_IN)
+  return Math.min(1, Math.max(fromCode, fromAmount))
+}
+
 function condDesc(c: Condition, seed: number): string {
   const arr = COND_DESCS[c]
   return arr[seed % arr.length]
@@ -66,12 +88,30 @@ export async function searchLocations(query: string): Promise<Location[]> {
   })
 }
 
+type Series = Record<string, unknown[] | undefined>
+
+// The condition, cloud cover and rain or snow strength at one entry of a series
+function hourSky(series: Series, i: number) {
+  const code = series.weather_code?.[i] as number
+  const sky = skyFrom(code, series.cloud_cover_low?.[i], series.cloud_cover_mid?.[i], series.cloud_cover_high?.[i])
+  return { ...sky, precip: precipLevel(code, sky.condition, series.precipitation?.[i]) }
+}
+
+// The current reading as a one-entry series. Its precipitation is summed over the
+// reading's interval (15 minutes), so it's scaled up to a rate per hour
+function currentSeries(cur: Record<string, unknown>): Series {
+  const interval = typeof cur.interval === 'number' && cur.interval > 0 ? cur.interval : 3600
+  const series: Series = Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, [v]]))
+  if (typeof cur.precipitation === 'number') series.precipitation = [cur.precipitation * (3600 / interval)]
+  return series
+}
+
 export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'celsius'): Promise<WeatherData> {
   const params = new URLSearchParams({
     latitude: String(loc.lat),
     longitude: String(loc.lon),
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_direction_10m',
-    hourly: 'temperature_2m,precipitation_probability,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m',
+    hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset',
     temperature_unit: unitTemp,
     wind_speed_unit: 'mph',
@@ -112,7 +152,7 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
       hour: new Date(isoTime).getHours(),
       isoTime,
       temp: Math.round(hourly.temperature_2m[idx]),
-      ...skyFrom(hourly.weather_code[idx], hourly.cloud_cover_low?.[idx], hourly.cloud_cover_mid?.[idx], hourly.cloud_cover_high?.[idx]),
+      ...hourSky(hourly, idx),
       precipProb: (hourly.precipitation_probability[idx] as number) ?? 0,
       windSpeed: Math.round(hourly.wind_speed_10m[idx]),
     }
@@ -140,7 +180,7 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
   const current = {
     temp: Math.round(cur.temperature_2m),
     feelsLike: Math.round(cur.apparent_temperature),
-    ...skyFrom(cur.weather_code, cur.cloud_cover_low, cur.cloud_cover_mid, cur.cloud_cover_high),
+    ...hourSky(currentSeries(cur), 0),
     windSpeed: Math.round(cur.wind_speed_10m),
     windDir: getWindDir(cur.wind_direction_10m),
     windDeg: cur.wind_direction_10m,

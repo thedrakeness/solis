@@ -44,10 +44,11 @@ export default function App() {
   const tod = todAt(localIso(time, timeZone), weather?.sun)
   const night = isNightTod(tod)
   const currentCond = weather?.current.condition ?? 'clear'
-  const [scrubPreview, setScrubPreview] = useState<{ condition: Condition; cover: number; isoTime: string } | null>(null)
+  const [scrubPreview, setScrubPreview] = useState<{ condition: Condition; cover: number; precip: number; isoTime: string } | null>(null)
   const sceneTod = scrubPreview ? todAt(scrubPreview.isoTime, weather?.sun) : tod
   const sceneCond = scrubPreview?.condition ?? currentCond
   const sceneCover = scrubPreview?.cover ?? weather?.current.cover ?? 0.1
+  const scenePrecip = scrubPreview?.precip ?? weather?.current.precip ?? 0
   const sceneDay = !isNightTod(sceneTod) && (sceneCond === 'clear' || sceneCond === 'partly')
   const skyDay = !night && currentCond !== 'rain' && currentCond !== 'storm'
   const tabTitle = TABS.find(t => t.key === tab)?.label ?? ''
@@ -73,7 +74,7 @@ export default function App() {
   return (
     <>
       <Sky tod={tod} cond={currentCond} />
-      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} lat={location.lat} />
+      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} precip={scenePrecip} lat={location.lat} />
 
       {loading && (
         <div className="center-state">

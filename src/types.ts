@@ -20,6 +20,8 @@ export interface HourData {
   condition: Condition
   /** How heavy the sky looks, 0–1: cloud cover weighted by height (see skyFrom) */
   cover: number
+  /** How hard rain or snow is falling, 0–1; 0 when it's dry (see precipLevel) */
+  precip: number
   precipProb: number
   windSpeed: number
 }
@@ -41,6 +43,8 @@ export interface CurrentData {
   condition: Condition
   /** How heavy the sky looks, 0–1: cloud cover weighted by height (see skyFrom) */
   cover: number
+  /** How hard rain or snow is falling, 0–1; 0 when it's dry (see precipLevel) */
+  precip: number
   windSpeed: number
   windDir: string
   windDeg: number
