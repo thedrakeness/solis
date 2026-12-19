@@ -14,7 +14,7 @@ interface Props {
   onGoTab: (tab: Tab) => void
   location?: Location
   onSelectLocation?: (loc: Location) => void
-  onScrubChange?: (preview: { condition: Condition; isoTime: string; step: number } | null) => void
+  onScrubChange?: (preview: { condition: Condition; isoTime: string } | null) => void
 }
 
 export function Overview({ data, unit, onGoTab, location, onSelectLocation, onScrubChange }: Props) {
@@ -33,26 +33,28 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
   }, [])
 
   const next6 = hours.slice(0, 6)
+  // The time scrubber previews the next 12 hours
+  const scrubHours = hours.slice(0, 12)
   const week = days.slice(0, 7)
 
   const displayed = scrubIdx !== null ? {
     ...current,
-    temp: next6[scrubIdx].temp,
-    condition: next6[scrubIdx].condition,
-    windSpeed: next6[scrubIdx].windSpeed,
-    precipProb: next6[scrubIdx].precipProb,
+    temp: scrubHours[scrubIdx].temp,
+    condition: scrubHours[scrubIdx].condition,
+    windSpeed: scrubHours[scrubIdx].windSpeed,
+    precipProb: scrubHours[scrubIdx].precipProb,
   } : current
 
   const scrubLabel = scrubIdx !== null
-    ? (scrubIdx === 0 ? 'Now' : formatHour(next6[scrubIdx].hour))
+    ? (scrubIdx === 0 ? 'Now' : formatHour(scrubHours[scrubIdx].hour))
     : null
 
 
   // Let the background scene preview the scrubbed hour
-  const scrubbed = scrubIdx !== null ? next6[scrubIdx] : null
+  const scrubbed = scrubIdx !== null ? scrubHours[scrubIdx] : null
   useEffect(() => {
-    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime, step: scrubIdx ?? 0 } : null)
-  }, [scrubbed?.condition, scrubbed?.isoTime, scrubIdx, onScrubChange])
+    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, isoTime: scrubbed.isoTime } : null)
+  }, [scrubbed?.condition, scrubbed?.isoTime, onScrubChange])
   useEffect(() => () => onScrubChange?.(null), [onScrubChange])
 
   const [descIdx, setDescIdx] = useState<number | null>(null)
@@ -62,7 +64,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
     return () => clearTimeout(timer)
   }, [scrubIdx])
 
-  const descSource = descIdx !== null ? next6[descIdx] : current
+  const descSource = descIdx !== null ? scrubHours[descIdx] : current
   const description = describeConditions(descSource.precipProb, current.humidity, descSource.windSpeed, current.windDir)
     ?? `Feels like ${formatTemp(current.feelsLike, unit)}°`
 
@@ -141,7 +143,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
           {/* Sits at the bottom of the hero on landing and scrolls away with it */}
           <div className="mob-hero-scrubber" ref={scrubberRef}>
             <MobileTimeScrubber
-              hours={next6}
+              hours={scrubHours}
               scrubIdx={scrubIdx}
               onScrub={setScrubIdx}
             />

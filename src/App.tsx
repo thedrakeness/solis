@@ -44,7 +44,7 @@ export default function App() {
   const tod = todAt(localIso(time, timeZone), weather?.sun)
   const night = isNightTod(tod)
   const currentCond = weather?.current.condition ?? 'clear'
-  const [scrubPreview, setScrubPreview] = useState<{ condition: Condition; isoTime: string; step: number } | null>(null)
+  const [scrubPreview, setScrubPreview] = useState<{ condition: Condition; isoTime: string } | null>(null)
   const sceneTod = scrubPreview ? todAt(scrubPreview.isoTime, weather?.sun) : tod
   const sceneCond = scrubPreview?.condition ?? currentCond
   const sceneDay = !isNightTod(sceneTod) && (sceneCond === 'clear' || sceneCond === 'partly')
@@ -72,7 +72,7 @@ export default function App() {
   return (
     <>
       <Sky tod={tod} cond={currentCond} />
-      <WeatherScene tod={sceneTod} cond={sceneCond} lat={location.lat} turn={scrubPreview?.step ?? 0} />
+      <WeatherScene tod={sceneTod} cond={sceneCond} lat={location.lat} />
 
       {loading && (
         <div className="center-state">

@@ -503,8 +503,7 @@ async function hasWebGPU() {
 }
 
 // 3D sky layered over the CSS <Sky>, which stays as the fallback while loading
-// turn: hours ahead the time scrubber sits, which turns the sky chart's rings
-export function WeatherScene({ tod, cond, lat, turn = 0 }: { tod: TOD; cond: Condition; lat: number; turn?: number }) {
+export function WeatherScene({ tod, cond, lat }: { tod: TOD; cond: Condition; lat: number }) {
   const app = useRef<Application | null>(null)
   const [ready, setReady] = useState(false)
   const [supported, setSupported] = useState(false)
@@ -635,7 +634,7 @@ export function WeatherScene({ tod, cond, lat, turn = 0 }: { tod: TOD; cond: Con
       </SceneBoundary>
       {ready && chartBody && (
         <SkyChart
-          body={chartBody} masked={bodyOut} day={!night} turn={turn} still={reducedMotion()}
+          body={chartBody} masked={bodyOut} day={!night} still={reducedMotion()}
           clouds={() => (app.current ? cloudBlobs(app.current) : [])}
         />
       )}

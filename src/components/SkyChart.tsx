@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { onScrubMotion } from '../lib/scrubMotion'
 
 // Where the sun or moon's disc sits on screen, in viewport px
 export type BodySlot = { x: number; y: number; r: number }
@@ -94,14 +95,16 @@ type Node = Pt & { kind: 'open' | 'double' | 'body'; ring: Ring }
 
 // The rings turn like the plates of an astrolabe as the time scrubber moves: degrees per
 // hour ahead, each at its own rate, some against the others
-const RATES = { dial: 12, dots: -7, rete: 9, family: 5, halo: -5, band: -4, outer: 2.5 }
+const RATES = { dial: 6, dots: -3.5, rete: 4.5, family: 2.5, halo: -2.5, band: -2, outer: 1.25 }
 type Ring = keyof typeof RATES
 
-// Eases the turn toward where the scrubber sits with a soft spring, so the rings drift
-// into place and settle with a touch of carry, then writes each ring's rotation directly
-function useTurn(turn: number, still: boolean, centre: Pt) {
+// Turns the rings with the scrubber's knob, following the finger closely so they stop
+// within a beat of it stopping, and lets the spinning rings run only while the finger
+// travels. Writes each ring's rotation directly rather than re-rendering.
+function useTurn(still: boolean, centre: Pt) {
   const groups = useRef<Partial<Record<Ring, SVGGElement | null>>>({})
-  const state = useRef({ x: turn, v: 0, target: turn, raf: 0, last: 0 })
+  const svg = useRef<SVGSVGElement>(null)
+  const state = useRef({ x: 0, target: 0, raf: 0, last: 0 })
   const c = useRef(centre)
   c.current = centre
 
@@ -116,45 +119,43 @@ function useTurn(turn: number, still: boolean, centre: Pt) {
 
   useEffect(() => {
     const st = state.current
-    st.target = turn
-    if (still) { st.x = turn; st.v = 0; paint(); return }
-    if (st.raf) return
-    st.last = performance.now()
     const step = (now: number) => {
-      const dt = Math.min(0.05, (now - st.last) / 1000)
+      // Capped loosely, so slow frames still land the rings on the finger
+      const dt = Math.min(0.25, (now - st.last) / 1000)
       st.last = now
-      // Slightly under-damped: a slow, weighty turn rather than a snap
-      const k = 9, damp = 5
-      st.v += ((st.target - st.x) * k - st.v * damp) * dt
-      st.x += st.v * dt
+      // A short ease (~70ms) smooths touch jitter without carrying past the finger
+      st.x += (st.target - st.x) * (1 - Math.exp(-dt / 0.07))
+      if (Math.abs(st.target - st.x) < 0.001) { st.x = st.target; st.raf = 0; paint(); return }
       paint()
-      if (Math.abs(st.target - st.x) < 0.0005 && Math.abs(st.v) < 0.0005) {
-        st.x = st.target; st.v = 0; st.raf = 0; paint()
-        return
-      }
       st.raf = requestAnimationFrame(step)
     }
-    st.raf = requestAnimationFrame(step)
-  }, [turn, still])
+    const off = onScrubMotion(({ hours, moving }) => {
+      svg.current?.classList.toggle('scrub-moving', moving && !still)
+      st.target = hours
+      if (still) { st.x = hours; paint(); return }
+      if (st.raf) return
+      st.last = performance.now()
+      st.raf = requestAnimationFrame(step)
+    })
+    return () => { off(); cancelAnimationFrame(st.raf); st.raf = 0 }
+  }, [still])
 
-  useEffect(() => () => cancelAnimationFrame(state.current.raf), [])
-
-  return (k: Ring) => (el: SVGGElement | null) => { groups.current[k] = el }
+  return { svg, ringRef: (k: Ring) => (el: SVGGElement | null) => { groups.current[k] = el } }
 }
 
 // A faint celestial chart centred on the sun or moon: a graduated dial, a ring
 // of dots, a circle hanging from the dial down to the hourly card, a dotted meridian,
-// horizon and construction lines from above the screen. Its rings turn as the time
-// scrubber moves and settle back when it's let go. It sits over the 3D canvas,
+// horizon and construction lines from above the screen. Its rings turn only while the
+// time scrubber's finger moves, and follow the knob back to Now when it's let go. It sits over the 3D canvas,
 // so the body's disc is masked out to read as in front, and the clouds' shapes are
 // masked out to read as in front of the chart.
-export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }: {
-  body: BodySlot; masked: boolean; day: boolean; turn?: number; still?: boolean
+export function SkyChart({ body, masked, day, still = false, clouds }: {
+  body: BodySlot; masked: boolean; day: boolean; still?: boolean
   clouds?: () => CloudBlob[]
 }) {
   const id = useId()
   const cloudGroup = useCloudMask(clouds)
-  const ringRef = useTurn(turn, still, { x: body.x, y: body.y })
+  const { svg, ringRef } = useTurn(still, { x: body.x, y: body.y })
   const [bottom, setBottom] = useState(measureBottom)
   useLayoutEffect(() => setBottom(measureBottom()), [body])
 
@@ -201,8 +202,8 @@ export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }:
   const band = (dotR + family) / 2
   const eclR = family * 0.74
   const ecl = polar(c, family * 0.22, -70)
-  // A halo of dots just outside the family ring; it and the family ring also spin
-  // slowly all the time, in opposite directions
+  // A halo of dots just outside the family ring; it and the family ring also spin, in
+  // opposite directions, but only while the scrubber's finger is moving
   const halo = family * 1.25
   const haloPts = Array.from({ length: 48 }, (_, i) => ({ ...polar(c, halo, i * 7.5), big: i % 12 === 0 }))
   const spin = (dir: 1 | -1, secs: number) => ({
@@ -234,7 +235,7 @@ export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }:
   const ink = day ? INK.day : INK.night
 
   return (
-    <svg className="sky-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+    <svg ref={svg} className="sky-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id={`${id}-fade`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={H}>
           <stop offset={stop(bottom - 48)} stopColor="#fff" />
@@ -268,7 +269,7 @@ export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }:
         </g>
         <g ref={ringRef('family')}>
           <circle cx={c.x} cy={c.y} r={family} opacity="0.1" />
-          <g className="chart-spin" style={spin(1, 360)}>
+          <g className="chart-spin" style={spin(1, 24)}>
             <g opacity="0.13" strokeWidth="0.85">
               {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
             </g>
@@ -277,7 +278,7 @@ export function SkyChart({ body, masked, day, turn = 0, still = false, clouds }:
         </g>
         <g ref={ringRef('halo')}>
           <circle cx={c.x} cy={c.y} r={halo} opacity="0.08" />
-          <g className="chart-spin" style={spin(-1, 300)} opacity="0.22" fill={ink} stroke="none">
+          <g className="chart-spin" style={spin(-1, 20)} opacity="0.22" fill={ink} stroke="none">
             {haloPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={p.big ? 2.2 : 1.1} />)}
           </g>
         </g>

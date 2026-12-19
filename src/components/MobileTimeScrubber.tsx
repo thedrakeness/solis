@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import type { HourData } from '../types'
 import { formatHour } from '../lib/utils'
+import { emitScrubMotion } from '../lib/scrubMotion'
 
 interface Props {
   hours: HourData[]
@@ -30,12 +31,18 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
     if (!rect || !rect.width) return 0
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
   }
+  // Tells the sky chart where the knob is and whether the finger is travelling, so
+  // its rings turn with the finger and stop the moment it stops
   const follow = (clientX: number) => {
     const r = ratioAt(clientX)
     if (r !== pos) {
       setMoving(true)
+      emitScrubMotion({ hours: r * last, moving: true })
       clearTimeout(stillTimer.current)
-      stillTimer.current = window.setTimeout(() => setMoving(false), 120)
+      stillTimer.current = window.setTimeout(() => {
+        setMoving(false)
+        emitScrubMotion({ hours: r * last, moving: false })
+      }, 120)
     }
     setPos(r)
     onScrub(Math.round(r * last))
@@ -44,6 +51,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
     setDragging(false)
     clearTimeout(stillTimer.current)
     setMoving(false)
+    emitScrubMotion({ hours: 0, moving: false })
     setPos(0)
     onScrub(null)
   }
@@ -64,6 +72,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
     e.preventDefault()
     const idx = Math.max(0, Math.min(last, (scrubIdx ?? 0) + step))
     setPos(idx / last)
+    emitScrubMotion({ hours: idx, moving: false })
     onScrub(idx)
   }
 
