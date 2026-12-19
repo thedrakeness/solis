@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import type { HourData } from '../types'
 import { formatHour } from '../lib/utils'
@@ -18,6 +18,10 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
   // Where the knob sits along the track, 0–1; follows the finger, not the detents
   const [pos, setPos] = useState(0)
   const [dragging, setDragging] = useState(false)
+  // True while the finger is actually travelling; the reticle spins only then
+  const [moving, setMoving] = useState(false)
+  const stillTimer = useRef(0)
+  useEffect(() => () => clearTimeout(stillTimer.current), [])
   const n = hours.length
   const last = n - 1
 
@@ -28,11 +32,18 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
   }
   const follow = (clientX: number) => {
     const r = ratioAt(clientX)
+    if (r !== pos) {
+      setMoving(true)
+      clearTimeout(stillTimer.current)
+      stillTimer.current = window.setTimeout(() => setMoving(false), 120)
+    }
     setPos(r)
     onScrub(Math.round(r * last))
   }
   const release = () => {
     setDragging(false)
+    clearTimeout(stillTimer.current)
+    setMoving(false)
     setPos(0)
     onScrub(null)
   }
@@ -61,7 +72,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
 
   return (
     <div
-      className={`time-scrub${dragging ? ' dragging' : ''}`}
+      className={`time-scrub${dragging ? ' dragging' : ''}${moving ? ' moving' : ''}`}
       style={{ '--pos': pos } as CSSProperties}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
