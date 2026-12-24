@@ -20,6 +20,8 @@ interface Props {
 export function Overview({ data, unit, onGoTab, location, onSelectLocation, onScrubChange }: Props) {
   const { current, hours, days } = data
   const [scrubIdx, setScrubIdx] = useState<number | null>(null)
+  // Scrub hour by hour across the next 12 hours, or day by day across the next 10
+  const [scrubMode, setScrubMode] = useState<'hourly' | 'daily'>('hourly')
   const [detailsOpen, setDetailsOpen] = useState(false)
 
   const scrubberRef = useRef<HTMLDivElement>(null)
@@ -33,27 +35,33 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
   }, [])
 
   const next6 = hours.slice(0, 6)
-  // The time scrubber previews the next 12 hours
-  const scrubHours = hours.slice(0, 12)
   const week = days.slice(0, 7)
 
-  const displayed = scrubIdx !== null ? {
+  // The time scrubber's stops: the next 12 hours, or the next 10 days (each day shown
+  // by its high and its midday sky)
+  const scrubStops = scrubMode === 'hourly'
+    ? hours.slice(0, 12).map((h, i) => ({ ...h, label: i === 0 ? 'Now' : formatHour(h.hour) }))
+    : days.slice(0, 10).map(d => ({ ...d, temp: d.hi, label: d.isToday ? 'Today' : d.dayName }))
+  const scrubbed = scrubIdx !== null ? scrubStops[scrubIdx] ?? null : null
+
+  const displayed = scrubbed ? {
     ...current,
-    temp: scrubHours[scrubIdx].temp,
-    condition: scrubHours[scrubIdx].condition,
-    cover: scrubHours[scrubIdx].cover,
-    precip: scrubHours[scrubIdx].precip,
-    windSpeed: scrubHours[scrubIdx].windSpeed,
-    precipProb: scrubHours[scrubIdx].precipProb,
+    temp: scrubbed.temp,
+    condition: scrubbed.condition,
+    cover: scrubbed.cover,
+    precip: scrubbed.precip,
+    windSpeed: scrubbed.windSpeed,
+    precipProb: scrubbed.precipProb,
   } : current
 
-  const scrubLabel = scrubIdx !== null
-    ? (scrubIdx === 0 ? 'Now' : formatHour(scrubHours[scrubIdx].hour))
-    : null
+  const scrubLabel = scrubbed?.label ?? null
 
+  const switchScrubMode = (mode: 'hourly' | 'daily') => {
+    setScrubIdx(null)
+    setScrubMode(mode)
+  }
 
-  // Let the background scene preview the scrubbed hour
-  const scrubbed = scrubIdx !== null ? scrubHours[scrubIdx] : null
+  // Let the background scene preview the scrubbed hour or day
   useEffect(() => {
     onScrubChange?.(scrubbed ? { condition: scrubbed.condition, cover: scrubbed.cover, precip: scrubbed.precip, isoTime: scrubbed.isoTime } : null)
   }, [scrubbed?.condition, scrubbed?.cover, scrubbed?.precip, scrubbed?.isoTime, onScrubChange])
@@ -66,7 +74,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
     return () => clearTimeout(timer)
   }, [scrubIdx])
 
-  const descSource = descIdx !== null ? scrubHours[descIdx] : current
+  const descSource = (descIdx !== null ? scrubStops[descIdx] : null) ?? current
   const description = describeConditions(descSource.precipProb, current.humidity, descSource.windSpeed, current.windDir)
     ?? `Feels like ${formatTemp(current.feelsLike, unit)}°`
 
@@ -144,10 +152,26 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
 
           {/* Sits at the bottom of the hero on landing and scrolls away with it */}
           <div className="mob-hero-scrubber" ref={scrubberRef}>
+            <div className="time-scrub-modes" role="tablist" aria-label="Scrub by">
+              {(['hourly', 'daily'] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={scrubMode === mode}
+                  className={`time-scrub-mode${scrubMode === mode ? ' active' : ''}`}
+                  onClick={() => switchScrubMode(mode)}
+                >
+                  {mode === 'hourly' ? 'Hourly' : 'Daily'}
+                </button>
+              ))}
+            </div>
             <MobileTimeScrubber
-              hours={scrubHours}
+              key={scrubMode}
+              labels={scrubStops.map(s => s.label)}
               scrubIdx={scrubIdx}
               onScrub={setScrubIdx}
+              ariaLabel={scrubMode === 'hourly' ? 'Preview the next 12 hours' : 'Preview the next 10 days'}
             />
           </div>
 

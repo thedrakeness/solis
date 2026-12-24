@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
-import type { HourData } from '../types'
-import { formatHour } from '../lib/utils'
 import { emitScrubMotion } from '../lib/scrubMotion'
 
 interface Props {
-  hours: HourData[]
+  /** One label per stop along the track, the first being Now (or Today) */
+  labels: string[]
   scrubIdx: number | null
   onScrub: (index: number | null) => void
+  ariaLabel: string
 }
 
-// A fat rounded track with a reticle knob riding inside it, resting on Now. Dragging
-// slides the knob with the finger, a chip floats above it with the hour it's nearest,
-// and the hero previews that hour. Letting go springs it back to Now.
-export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
+// A fat rounded track with a reticle knob riding inside it, resting on its first stop.
+// Dragging slides the knob with the finger, a chip floats above it with the stop it's
+// nearest (an hour or a day), and the hero previews it. Letting go springs it back.
+export function MobileTimeScrubber({ labels, scrubIdx, onScrub, ariaLabel }: Props) {
   // The knob's travel, measured to map a finger to an hour
   const trackRef = useRef<HTMLDivElement>(null)
   // Where the knob sits along the track, 0–1; follows the finger, not the detents
@@ -23,8 +23,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
   const [moving, setMoving] = useState(false)
   const stillTimer = useRef(0)
   useEffect(() => () => clearTimeout(stillTimer.current), [])
-  const n = hours.length
-  const last = n - 1
+  const last = Math.max(1, labels.length - 1)
 
   const ratioAt = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect()
@@ -76,8 +75,8 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
     onScrub(idx)
   }
 
-  const idx = scrubIdx ?? 0
-  const label = idx === 0 ? 'Now' : formatHour(hours[idx].hour)
+  const idx = Math.min(scrubIdx ?? 0, labels.length - 1)
+  const label = labels[idx]
 
   return (
     <div
@@ -91,7 +90,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
       onBlur={() => { if (scrubIdx !== null && !dragging) release() }}
       role="slider"
       tabIndex={0}
-      aria-label="Preview the next hours"
+      aria-label={ariaLabel}
       aria-valuemin={0}
       aria-valuemax={last}
       aria-valuenow={idx}
@@ -100,7 +99,7 @@ export function MobileTimeScrubber({ hours, scrubIdx, onScrub }: Props) {
       <div className="time-scrub-track">
         <div className="time-scrub-fill" />
         <div className="time-scrub-rail" ref={trackRef}>
-          {hours.map((_, i) => (
+          {labels.map((_, i) => (
             <span
               key={i}
               className={`time-scrub-detent${i <= idx && scrubIdx !== null ? ' passed' : ''}`}

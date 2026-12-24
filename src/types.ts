@@ -27,6 +27,14 @@ export interface HourData {
 }
 
 export interface DayData {
+  /** Midday of the day, local time: when the scrubber previews it */
+  isoTime: string
+  /** How heavy the sky looks at midday, 0–1 */
+  cover: number
+  /** How hard rain or snow falls at midday, 0–1 */
+  precip: number
+  /** The day's strongest wind, mph */
+  windSpeed: number
   dayName: string
   dateStr: string
   isToday: boolean

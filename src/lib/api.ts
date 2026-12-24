@@ -112,12 +112,12 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
     longitude: String(loc.lon),
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_direction_10m',
     hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset',
     temperature_unit: unitTemp,
     wind_speed_unit: 'mph',
     precipitation_unit: 'inch',
     timezone: loc.timezone || 'auto',
-    forecast_days: '7',
+    forecast_days: '10',
   })
 
   const [forecastRes, aqiRes] = await Promise.allSettled([
@@ -160,8 +160,18 @@ export async function fetchWeather(loc: Location, unitTemp: 'fahrenheit' | 'cels
 
   const days = (daily.time as string[]).map((t: string, i: number) => {
     const dt = new Date(t + 'T00:00:00')
-    const c = wmo(daily.weather_code[i])
+    const code = daily.weather_code[i] as number
+    const c = wmo(code)
+    // The day's sky as it looks at midday: the cover and rain of that hour, under the
+    // day's own condition so it matches the tiles
+    const isoTime = `${t}T12:00`
+    const noon = (hourly.time as string[]).indexOf(isoTime)
+    const sky = noon >= 0 ? hourSky(hourly, noon) : null
     return {
+      isoTime,
+      cover: sky?.cover ?? DEFAULT_COVER[c],
+      precip: precipLevel(code, c, noon >= 0 ? hourly.precipitation?.[noon] : 0),
+      windSpeed: Math.round((daily.wind_speed_10m_max?.[i] as number) ?? 0),
       dayName: dayName(dt, i === 0),
       dateStr: dateStr(dt),
       isToday: i === 0,

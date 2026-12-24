@@ -1608,7 +1608,41 @@ button { font-family: inherit; }
   .mob-overview .ov-temp { opacity: 0.84; }
   .mob-overview .ov-cond { color: var(--hero-fg, rgba(255,255,255,0.88)); transition: color 1.2s; }
   /* ---- Time scrubber: a rounded glass track with a reticle knob on Now ---- */
-  .mob-hero-scrubber { margin: 0 44px 12px; padding: 44px 0 40px; }
+  .mob-hero-scrubber { margin: 0 44px 12px; padding: 12px 0 40px; }
+  /* Hourly / Daily: a small glass segmented switch above the track, with room
+     below it for the knob's chip */
+  .time-scrub-modes {
+    display: flex;
+    width: max-content;
+    margin: 0 auto 54px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(8,14,28,0.42);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .time-scrub-mode {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    padding: 7px 14px 6px;
+    border-radius: 999px;
+    font-family: var(--num);
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.62);
+    transition: color 0.2s, background 0.25s, box-shadow 0.25s;
+  }
+  .time-scrub-mode.active {
+    color: var(--fg);
+    background: rgba(var(--accent-rgb),0.18);
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb),0.55), 0 0 10px rgba(var(--accent-rgb),0.15);
+  }
+  .time-scrub-mode:focus-visible { outline: 1px solid rgba(var(--accent-rgb),0.8); outline-offset: 2px; }
   .time-scrub {
     --bar: 44px;
     --knob: 34px;
