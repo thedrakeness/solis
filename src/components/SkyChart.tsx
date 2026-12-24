@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode, SVGProps } from 'react'
 import { onScrubMotion } from '../lib/scrubMotion'
 
 // Where the sun or moon's disc sits on screen, in viewport px
@@ -13,46 +14,92 @@ const VEIL_HREF = '/textures/vapor-veil.png'
 
 type Pt = { x: number; y: number }
 
-// Cuts the linework away wherever clouds sit, so the chart reads as behind them. The
-// clouds drift, so their soft shapes are redrawn into the chart's mask a few times a second.
-function useCloudMask(clouds?: () => CloudBlob[]) {
-  const group = useRef<SVGGElement>(null)
-  const read = useRef(clouds)
-  read.current = clouds
+// Cuts the linework away wherever clouds sit, so the chart reads as behind them, and
+// fades it out above the card. The mask is painted into a small canvas and set as the
+// chart's CSS mask: the browser keeps it as its own layer, so a new mask never redraws
+// the linework, and a turning ring never redraws the mask. The clouds drift, so it's
+// repainted a few times a second, and only when they've moved.
+type MaskShape = { bottom: number; hole: { x: number; y: number; r: number } | null }
+const MASK_SCALE = 0.5
+
+function useChartMask(shape: MaskShape, clouds?: () => CloudBlob[]) {
+  const root = useRef<HTMLDivElement>(null)
+  const read = useRef({ clouds, shape })
+  read.current = { clouds, shape }
   useEffect(() => {
-    let raf = 0, last = 0, shown = 0
+    const veil = new Image()
+    veil.src = VEIL_HREF
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    let raf = 0, last = 0, sig = '', busy = false, url = ''
+    let live = true
+    const draw = async () => {
+      const el = root.current
+      if (!ctx || !el) return
+      const { clouds: get, shape: sh } = read.current
+      const blobs = veil.complete ? (get?.() ?? []) : []
+      const W = window.innerWidth, H = window.innerHeight
+      const hk = sh.hole ? `${sh.hole.x.toFixed(1)},${sh.hole.y.toFixed(1)},${sh.hole.r.toFixed(1)}` : '-'
+      const next = `${W}x${H}|${sh.bottom.toFixed(0)}|${hk}|` + blobs.map(b =>
+        `${b.x.toFixed(0)},${b.y.toFixed(0)},${b.r.toFixed(0)},${b.rot.toFixed(0)},${b.a.toFixed(2)}`).join(';')
+      if (next === sig) return
+      sig = next
+      busy = true
+      canvas.width = Math.ceil(W * MASK_SCALE)
+      canvas.height = Math.ceil(H * MASK_SCALE)
+      ctx.setTransform(MASK_SCALE, 0, 0, MASK_SCALE, 0, 0)
+      // Full strength from the top, easing out just above the card
+      const fade = ctx.createLinearGradient(0, 0, 0, H)
+      fade.addColorStop(Math.min(1, Math.max(0, (sh.bottom - 48) / H)), '#000')
+      fade.addColorStop(Math.min(1, Math.max(0, sh.bottom / H)), 'rgba(0,0,0,0)')
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.globalAlpha = 1
+      ctx.fillStyle = fade
+      ctx.fillRect(0, 0, W, H)
+      // Each cloud's soft shape takes away as much of the linework as it's opaque
+      ctx.globalCompositeOperation = 'destination-out'
+      for (const b of blobs) {
+        const r = Math.max(0, b.r)
+        ctx.save()
+        ctx.globalAlpha = b.a
+        ctx.translate(b.x, b.y)
+        ctx.rotate((b.rot * Math.PI) / 180)
+        ctx.drawImage(veil, -r, -r, 2 * r, 2 * r)
+        ctx.restore()
+      }
+      const blob = await new Promise<Blob | null>(res => canvas.toBlob(res))
+      if (!live || !blob) { busy = false; return }
+      const nextUrl = URL.createObjectURL(blob)
+      // Decoded before it's applied, so the mask never blinks while it loads
+      const img = new Image()
+      img.src = nextUrl
+      try { await img.decode() } catch { /* applied anyway */ }
+      if (!live) { URL.revokeObjectURL(nextUrl); return }
+      const { hole } = read.current.shape
+      // The sun or moon's disc is cut out sharply, at full resolution, by a second layer
+      const disc = hole
+        ? `radial-gradient(circle at ${hole.x}px ${hole.y}px, transparent ${hole.r + 0.5}px, #000 ${hole.r + 1}px), `
+        : ''
+      const image = `${disc}url(${nextUrl})`
+      el.style.setProperty('-webkit-mask-image', image)
+      el.style.setProperty('mask-image', image)
+      const comp = hole ? 'source-in' : 'source-over'
+      el.style.setProperty('-webkit-mask-composite', comp)
+      el.style.setProperty('mask-composite', hole ? 'intersect' : 'add')
+      if (url) URL.revokeObjectURL(url)
+      url = nextUrl
+      busy = false
+    }
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick)
-      if (now - last < 66) return
+      if (busy || now - last < 66) return
       last = now
-      const g = group.current
-      const blobs = read.current?.() ?? []
-      if (!g || (blobs.length === 0 && shown === 0)) return
-      const pool = g.children
-      for (let i = 0; i < blobs.length; i++) {
-        const b = blobs[i]
-        let el = pool[i] as SVGImageElement | undefined
-        if (!el) {
-          el = document.createElementNS('http://www.w3.org/2000/svg', 'image')
-          el.setAttribute('href', VEIL_HREF)
-          el.setAttribute('preserveAspectRatio', 'none')
-          g.appendChild(el)
-        }
-        const r = Math.max(0, b.r)
-        el.setAttribute('x', (-r).toFixed(1))
-        el.setAttribute('y', (-r).toFixed(1))
-        el.setAttribute('width', (2 * r).toFixed(1))
-        el.setAttribute('height', (2 * r).toFixed(1))
-        el.setAttribute('transform', `translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${b.rot.toFixed(1)})`)
-        el.setAttribute('opacity', b.a.toFixed(3))
-      }
-      while (g.children.length > blobs.length) g.lastChild?.remove()
-      shown = blobs.length
+      void draw()
     }
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    return () => { live = false; cancelAnimationFrame(raf); if (url) URL.revokeObjectURL(url) }
   }, [])
-  return group
+  return root
 }
 
 // Where the line through a and b meets the circle; the upper or lower crossing
@@ -100,18 +147,16 @@ type Ring = keyof typeof RATES
 
 // Turns the rings with the scrubber's knob, following the finger closely so they stop
 // within a beat of it stopping, and lets the spinning rings run only while the finger
-// travels. Writes each ring's rotation directly rather than re-rendering.
-function useTurn(still: boolean, centre: Pt) {
-  const groups = useRef<Partial<Record<Ring, SVGGElement | null>>>({})
-  const svg = useRef<SVGSVGElement>(null)
+// travels. Each ring is its own layer, turned with a CSS transform: the GPU turns the
+// already-drawn ring, so nothing is redrawn while the rings move.
+function useTurn(still: boolean, root: { current: HTMLDivElement | null }) {
+  const layers = useRef<Partial<Record<Ring, HTMLDivElement | null>>>({})
   const state = useRef({ x: 0, target: 0, raf: 0, last: 0 })
-  const c = useRef(centre)
-  c.current = centre
 
   const paint = () => {
     const { x } = state.current
     for (const k of Object.keys(RATES) as Ring[]) {
-      groups.current[k]?.setAttribute('transform', `rotate(${(x * RATES[k]).toFixed(3)} ${c.current.x} ${c.current.y})`)
+      layers.current[k]?.style.setProperty('transform', `rotate(${(x * RATES[k]).toFixed(3)}deg)`)
     }
   }
 
@@ -130,7 +175,7 @@ function useTurn(still: boolean, centre: Pt) {
       st.raf = requestAnimationFrame(step)
     }
     const off = onScrubMotion(({ hours, moving }) => {
-      svg.current?.classList.toggle('scrub-moving', moving && !still)
+      root.current?.classList.toggle('scrub-moving', moving && !still)
       st.target = hours
       if (still) { st.x = hours; paint(); return }
       if (st.raf) return
@@ -140,7 +185,27 @@ function useTurn(still: boolean, centre: Pt) {
     return () => { off(); cancelAnimationFrame(st.raf); st.raf = 0 }
   }, [still])
 
-  return { svg, ringRef: (k: Ring) => (el: SVGGElement | null) => { groups.current[k] = el } }
+  return (k: Ring) => (el: HTMLDivElement | null) => { layers.current[k] = el }
+}
+
+// A ring drawn once into a square layer just big enough for it, centred on the body
+// so it turns about it. reach: how far its marks reach from the body
+function Plate({ c, reach, line, children, style, className, plateRef }: {
+  c: Pt; reach: number; line: SVGProps<SVGGElement>; children: ReactNode
+  style?: CSSProperties; className?: string; plateRef?: (el: HTMLDivElement | null) => void
+}) {
+  const size = 2 * reach
+  return (
+    <div
+      ref={plateRef}
+      className={`chart-plate${className ? ` ${className}` : ''}`}
+      style={{ left: c.x - reach, top: c.y - reach, width: size, height: size, ...style }}
+    >
+      <svg viewBox={`${c.x - reach} ${c.y - reach} ${size} ${size}`} width={size} height={size}>
+        <g {...line}>{children}</g>
+      </svg>
+    </div>
+  )
 }
 
 // A faint celestial chart centred on the sun or moon: a graduated dial, a ring
@@ -153,11 +218,10 @@ export function SkyChart({ body, masked, day, still = false, clouds }: {
   body: BodySlot; masked: boolean; day: boolean; still?: boolean
   clouds?: () => CloudBlob[]
 }) {
-  const id = useId()
-  const cloudGroup = useCloudMask(clouds)
-  const { svg, ringRef } = useTurn(still, { x: body.x, y: body.y })
   const [bottom, setBottom] = useState(measureBottom)
   useLayoutEffect(() => setBottom(measureBottom()), [body])
+  const root = useChartMask({ bottom, hole: masked ? body : null }, clouds)
+  const ringRef = useTurn(still, root)
 
   const W = window.innerWidth
   const H = window.innerHeight
@@ -207,8 +271,6 @@ export function SkyChart({ body, masked, day, still = false, clouds }: {
   const halo = family * 1.25
   const haloPts = Array.from({ length: 48 }, (_, i) => ({ ...polar(c, halo, i * 7.5), big: i % 12 === 0 }))
   const spin = (dir: 1 | -1, secs: number) => ({
-    transformBox: 'view-box' as const,
-    transformOrigin: `${c.x}px ${c.y}px`,
     animation: `chart-spin ${secs}s linear infinite${dir < 0 ? ' reverse' : ''}`,
   })
   const outerPts = Array.from({ length: 12 }, (_, i) => polar(c, ring, i * 30 + 15))
@@ -230,72 +292,73 @@ export function SkyChart({ body, masked, day, still = false, clouds }: {
     </>
   )
 
-  // Full strength from the top of the screen, easing out just above the card
-  const stop = (y: number) => Math.min(1, Math.max(0, y / H))
   const ink = day ? INK.day : INK.night
+  const lineProps = { fill: 'none', stroke: ink, strokeWidth: day ? 1.25 : 1, strokeLinecap: 'round' as const }
+
+  // A layer just big enough for a ring, centred on the body so it turns about it
+  const box = (reach: number) => ({ left: c.x - reach, top: c.y - reach, width: 2 * reach, height: 2 * reach })
+  const eclReach = Math.hypot(ecl.x - c.x, ecl.y - c.y) + eclR + 2
 
   return (
-    <svg ref={svg} className="sky-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={`${id}-fade`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={H}>
-          <stop offset={stop(bottom - 48)} stopColor="#fff" />
-          <stop offset={stop(bottom)} stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-        <mask id={`${id}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
-          <rect width={W} height={H} fill={`url(#${id}-fade)`} />
-          <g ref={cloudGroup} />
-          {masked && <circle cx={c.x} cy={c.y} r={body.r + 0.5} fill="#000" />}
-        </mask>
-      </defs>
-      <g mask={`url(#${id}-mask)`} fill="none" stroke={ink} strokeWidth={day ? 1.25 : 1} strokeLinecap="round">
-        <g opacity="0.07">
-          {rays.map((p, i) => <line key={i} x1={apex.x} y1={apex.y} x2={p.x} y2={p.y} />)}
+    <div ref={root} className="sky-chart" aria-hidden="true">
+      {/* What never turns, drawn once */}
+      <svg className="chart-still" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        <g {...lineProps}>
+          <g opacity="0.07">
+            {rays.map((p, i) => <line key={i} x1={apex.x} y1={apex.y} x2={p.x} y2={p.y} />)}
+          </g>
+          <circle cx={c.x} cy={top + hang} r={hang} opacity="0.08" />
+          <line x1="0" y1={c.y} x2={W} y2={c.y} opacity="0.09" />
+          <line x1={c.x} y1="0" x2={c.x} y2={bottom} opacity="0.2" strokeWidth="1.3" strokeDasharray="0 6" />
+          <circle cx={c.x} cy={c.y} r={limbOut} opacity="0.14" />
         </g>
-        <circle cx={c.x} cy={top + hang} r={hang} opacity="0.08" />
-        <line x1="0" y1={c.y} x2={W} y2={c.y} opacity="0.09" />
-        <line x1={c.x} y1="0" x2={c.x} y2={bottom} opacity="0.2" strokeWidth="1.3" strokeDasharray="0 6" />
-        <circle cx={c.x} cy={c.y} r={limbOut} opacity="0.14" />
+      </svg>
 
-        <g ref={ringRef('outer')}>
-          <circle cx={c.x} cy={c.y} r={ring} opacity="0.07" />
-          <g opacity="0.12" fill={ink} stroke="none">
-            {outerPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={i % 3 === 0 ? 1.8 : 1.1} />)}
-          </g>
-          {nodeMarks(ringNodes('outer'))}
+      <Plate c={c} line={lineProps} plateRef={ringRef('outer')} reach={ring + 8}>
+        <circle cx={c.x} cy={c.y} r={ring} opacity="0.07" />
+        <g opacity="0.12" fill={ink} stroke="none">
+          {outerPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={i % 3 === 0 ? 1.8 : 1.1} />)}
         </g>
-        <g ref={ringRef('rete')}>
-          <circle cx={ecl.x} cy={ecl.y} r={eclR} opacity="0.07" strokeDasharray="1 5" />
-          <circle cx={ecl.x} cy={ecl.y} r="1.6" opacity="0.14" fill={ink} stroke="none" />
-        </g>
-        <g ref={ringRef('family')}>
+        {nodeMarks(ringNodes('outer'))}
+      </Plate>
+      <Plate c={c} line={lineProps} plateRef={ringRef('rete')} reach={eclReach}>
+        <circle cx={ecl.x} cy={ecl.y} r={eclR} opacity="0.07" strokeDasharray="1 5" />
+        <circle cx={ecl.x} cy={ecl.y} r="1.6" opacity="0.14" fill={ink} stroke="none" />
+      </Plate>
+      <div ref={ringRef('family')} className="chart-plate" style={box(family + 9)}>
+        <Plate c={c} line={lineProps} reach={family + 9} style={{ left: 0, top: 0 }}>
           <circle cx={c.x} cy={c.y} r={family} opacity="0.1" />
-          <g className="chart-spin" style={spin(1, 24)}>
-            <g opacity="0.13" strokeWidth="0.85">
-              {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
-            </g>
-            {nodeMarks(ringNodes('family'))}
+        </Plate>
+        <Plate c={c} line={lineProps} reach={family + 9} className="chart-spin" style={{ left: 0, top: 0, ...spin(1, 24) }}>
+          <g opacity="0.13" strokeWidth="0.85">
+            {hourMarks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
           </g>
-        </g>
-        <g ref={ringRef('halo')}>
+          {nodeMarks(ringNodes('family'))}
+        </Plate>
+      </div>
+      <div ref={ringRef('halo')} className="chart-plate" style={box(halo + 4)}>
+        <Plate c={c} line={lineProps} reach={halo + 4} style={{ left: 0, top: 0 }}>
           <circle cx={c.x} cy={c.y} r={halo} opacity="0.08" />
-          <g className="chart-spin" style={spin(-1, 20)} opacity="0.22" fill={ink} stroke="none">
+        </Plate>
+        <Plate c={c} line={lineProps} reach={halo + 4} className="chart-spin" style={{ left: 0, top: 0, ...spin(-1, 20) }}>
+          <g opacity="0.22" fill={ink} stroke="none">
             {haloPts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={p.big ? 2.2 : 1.1} />)}
           </g>
+        </Plate>
+      </div>
+      <Plate c={c} line={lineProps} plateRef={ringRef('band')} reach={band + 2}>
+        <circle cx={c.x} cy={c.y} r={band} opacity="0.06" strokeDasharray="18 10 2 10" />
+      </Plate>
+      <Plate c={c} line={lineProps} plateRef={ringRef('dial')} reach={limbOut + 8}>
+        <g opacity="0.12" strokeWidth="0.75">
+          {ticks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
         </g>
-        <g ref={ringRef('band')}>
-          <circle cx={c.x} cy={c.y} r={band} opacity="0.06" strokeDasharray="18 10 2 10" />
-        </g>
-        <g ref={ringRef('dial')}>
-          <g opacity="0.12" strokeWidth="0.75">
-            {ticks.map((t, i) => <line key={i} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} />)}
-          </g>
-          {nodeMarks(ringNodes('dial'))}
-        </g>
-        <g ref={ringRef('dots')}>
-          <circle cx={c.x} cy={c.y} r={dotR} opacity="0.2" strokeWidth="1.5" strokeDasharray="0 7" />
-          {nodeMarks(ringNodes('dots'))}
-        </g>
-      </g>
-    </svg>
+        {nodeMarks(ringNodes('dial'))}
+      </Plate>
+      <Plate c={c} line={lineProps} plateRef={ringRef('dots')} reach={dotR + 8}>
+        <circle cx={c.x} cy={c.y} r={dotR} opacity="0.2" strokeWidth="1.5" strokeDasharray="0 7" />
+        {nodeMarks(ringNodes('dots'))}
+      </Plate>
+    </div>
   )
 }
