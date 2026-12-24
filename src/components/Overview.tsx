@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { startTransition, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import type { WeatherData, Unit, Tab, Location, Condition } from '../types'
 import { formatTemp, formatHour, isNightTod, localIso, todAt, condLabel, describeConditions } from '../lib/utils'
@@ -63,7 +63,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
 
   // Let the background scene preview the scrubbed hour or day
   useEffect(() => {
-    onScrubChange?.(scrubbed ? { condition: scrubbed.condition, cover: scrubbed.cover, precip: scrubbed.precip, isoTime: scrubbed.isoTime } : null)
+    // Re-rendering the app and its scene is heavy, so it yields to the next finger move
+    startTransition(() => onScrubChange?.(scrubbed ? { condition: scrubbed.condition, cover: scrubbed.cover, precip: scrubbed.precip, isoTime: scrubbed.isoTime } : null))
   }, [scrubbed?.condition, scrubbed?.cover, scrubbed?.precip, scrubbed?.isoTime, onScrubChange])
   useEffect(() => () => onScrubChange?.(null), [onScrubChange])
 
