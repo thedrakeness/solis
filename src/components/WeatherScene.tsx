@@ -56,6 +56,19 @@ function coverBand(cond: Condition, cover: number) {
 const layerAlpha = (a: LayerAlpha | undefined, band: number) => (typeof a === 'function' ? a(band) : a ?? 0)
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
+// Moves at once and settles: while scrubbing, each new hour restarts the fade, and an
+// ease-in start would hold the sky still until the finger stopped
+const easeOut = (t: number) => 1 - (1 - t) ** 3
+
+// Spline's own easing curves (its runtime's Easing enum)
+const SPLINE_EASE_OUT = 3
+const SPLINE_EASE_IN_OUT = 4
+
+// How long the sky takes to change: quick while scrubbing so it keeps up with the
+// finger, unhurried for changes nobody is dragging
+const SCRUB_MS = 320
+const SETTLE_MS = 1200
+const SWAP_MS = 450
 
 type RGB = { r: number; g: number; b: number }
 type CloudLight = { emissive: RGB }
@@ -229,7 +242,8 @@ function styleSun(app: Application) {
 }
 
 // Fades from wherever each layer currently is, so scrubbing mid-fade never jumps
-function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, duration: number, alphas: Map<string, number>, frame: { id: number }) {
+function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, duration: number, alphas: Map<string, number>, frame: { id: number }, quick = false) {
+  const ease = quick ? easeOut : easeInOut
   cancelAnimationFrame(frame.id)
   const band = coverBand(cond, cover)
   const layers = SKY_LAYERS.map(l => ({
@@ -258,7 +272,7 @@ function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, dur
   const start = performance.now()
   const step = (now: number) => {
     const t = duration > 0 ? Math.min(1, (now - start) / duration) : 1
-    const k = easeInOut(t)
+    const k = ease(t)
     for (const l of layers) {
       const a = l.from + (l.to - l.from) * k
       alphas.set(l.variable, a)
@@ -297,20 +311,22 @@ function fadeSky(app: Application, cond: Condition, cover: number, tod: TOD, dur
 // Which body is in the sky: the moon by night, nothing before sunrise, the sun by day
 const bodyUp = (t: TOD) => (isNightTod(t) ? 'moon' : t === 'dawn' ? 'none' : 'sun')
 
-function applyState(app: Application, cond: Condition, cover: number, tod: TOD, duration: number) {
-  for (const name of TOD_OBJECTS) app.findObjectByName(name)?.transition({ to: tod, duration })
-  for (const name of COND_OBJECTS) app.findObjectByName(name)?.transition({ to: cond, duration })
+function applyState(app: Application, cond: Condition, cover: number, tod: TOD, ms: number, quick = false) {
+  // Every transition below shares one length and curve
+  const duration = { duration: ms, easing: quick ? SPLINE_EASE_OUT : SPLINE_EASE_IN_OUT } as { duration: number }
+  for (const name of TOD_OBJECTS) app.findObjectByName(name)?.transition({ to: tod, ...duration })
+  for (const name of COND_OBJECTS) app.findObjectByName(name)?.transition({ to: cond, ...duration })
   // The dawn and dusk skies still place the sun, so it's put away until it's really up
   const sunUp = tod !== 'dawn' && !isNightTod(tod)
   // A sun shower keeps some of the sun's rays, as a partly cloudy sky does
   const sunShower = cond === 'rain' && coverBand(cond, cover) <= SUN_SHOWER
-  app.findObjectByName('Sun Flare')?.transition({ to: !sunUp ? 'storm' : sunShower ? 'partly' : cond, duration })
+  app.findObjectByName('Sun Flare')?.transition({ to: !sunUp ? 'storm' : sunShower ? 'partly' : cond, ...duration })
   // Cloud cover hides the sun's rays (Sun Flare) but never shrinks the sun or moon: in
   // rain, storms and snow they stay up and show faintly through the clouds in front
-  app.findObjectByName('Sun')?.transition({ to: sunUp ? 'clear' : 'storm', duration })
-  app.findObjectByName('Moon')?.transition({ to: VEILED.includes(cond) ? 'cloudy' : cond, duration })
+  app.findObjectByName('Sun')?.transition({ to: sunUp ? 'clear' : 'storm', ...duration })
+  app.findObjectByName('Moon')?.transition({ to: VEILED.includes(cond) ? 'cloudy' : cond, ...duration })
   // Overcast leaves the stars in place (dulled in fadeSky); heavier weather still clears them away
-  app.findObjectByName('Stars')?.transition({ to: cond === 'cloudy' ? 'clear' : cond, duration })
+  app.findObjectByName('Stars')?.transition({ to: cond === 'cloudy' ? 'clear' : cond, ...duration })
   // The runtime can't see particle emitters, so snow sits in a group it can
   const snow = app.findObjectByName('SnowFx')
   if (snow) snow.visible = cond === 'snow'
@@ -540,7 +556,8 @@ async function hasWebGPU() {
 // Thunderstorms always pour
 const STORM_RAIN = 0.85
 
-export function WeatherScene({ tod, cond, cover, precip, lat }: { tod: TOD; cond: Condition; cover: number; precip: number; lat: number }) {
+// scrubbing: the time scrubber is previewing an hour or a day, so changes keep up with the finger
+export function WeatherScene({ tod, cond, cover, precip, lat, scrubbing = false }: { tod: TOD; cond: Condition; cover: number; precip: number; lat: number; scrubbing?: boolean }) {
   const app = useRef<Application | null>(null)
   const [ready, setReady] = useState(false)
   const [supported, setSupported] = useState(false)
@@ -562,16 +579,22 @@ export function WeatherScene({ tod, cond, cover, precip, lat }: { tod: TOD; cond
   const skyFrame = useRef({ id: 0 })
 
   // Swapping the sun for the moon (or back) is quicker than other changes, so
-  // scrubbing across dusk or dawn keeps up with the finger
+  // scrubbing across dusk or dawn keeps up with the finger. While scrubbing, every
+  // change is quick and starts moving at once
   const lastBody = useRef(bodyUp(tod))
+  // Letting go springs back to Now, which is part of the scrub, so it's quick too
+  const scrubRef = useRef({ now: scrubbing, was: false })
+  scrubRef.current.now = scrubbing
   useEffect(() => {
     if (!app.current) return
     const swap = bodyUp(tod) !== lastBody.current
     lastBody.current = bodyUp(tod)
-    const duration = reducedMotion() ? 0 : swap ? 450 : 1200
-    applyState(app.current, cond, cover, tod, duration)
-    fadeSky(app.current, cond, cover, tod, duration, skyAlphas.current, skyFrame.current)
+    const quick = scrubRef.current.now || scrubRef.current.was
+    const duration = reducedMotion() ? 0 : quick ? SCRUB_MS : swap ? SWAP_MS : SETTLE_MS
+    applyState(app.current, cond, cover, tod, duration, quick)
+    fadeSky(app.current, cond, cover, tod, duration, skyAlphas.current, skyFrame.current, quick)
   }, [cond, cover, tod, ready])
+  useEffect(() => { scrubRef.current.was = scrubbing }, [scrubbing])
 
   useEffect(() => () => cancelAnimationFrame(skyFrame.current.id), [])
 

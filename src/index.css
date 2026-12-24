@@ -79,7 +79,7 @@ button { font-family: inherit; }
 .weather-rain {
   position: absolute; inset: 0;
   opacity: 0;
-  transition: opacity 1.2s ease;
+  transition: opacity 0.45s ease;
 }
 .weather-rain.on { opacity: 1; }
 .sky::after {
@@ -1456,7 +1456,7 @@ button { font-family: inherit; }
     cursor: pointer;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    transition: background 0.15s, opacity 0.2s ease, color 1.2s, border-color 1.2s;
+    transition: background 0.15s, opacity 0.2s ease, color 0.4s, border-color 0.4s;
   }
   .mob-details-btn:active { background: var(--hero-btn-active, rgba(255,255,255,0.18)); }
   .stat { padding: 10px 8px; }
@@ -1603,10 +1603,10 @@ button { font-family: inherit; }
     --accent-rgb: 255, 255, 255;
   }
   .mob-overview .ov-temp,
-  .mob-overview .ov-temp sup { color: var(--hero-fg, var(--fg)); transition: color 1.2s; }
+  .mob-overview .ov-temp sup { color: var(--hero-fg, var(--fg)); transition: color 0.4s; }
   /* Slightly see-through so the sky's colour softens the big numerals */
   .mob-overview .ov-temp { opacity: 0.84; }
-  .mob-overview .ov-cond { color: var(--hero-fg, rgba(255,255,255,0.88)); transition: color 1.2s; }
+  .mob-overview .ov-cond { color: var(--hero-fg, rgba(255,255,255,0.88)); transition: color 0.4s; }
   /* ---- Time scrubber: a rounded glass track with a reticle knob on Now ---- */
   .mob-hero-scrubber { margin: 0 44px 12px; padding: 12px 0 40px; }
   /* Hourly / Daily: a small glass segmented switch above the track, with room

@@ -6,39 +6,45 @@ export type PrecipKind = 'rain' | 'snow'
 // and width both scale with the window height, and it stays centred on any screen
 const CLOUD = { y: 0.3, radiusY: 0.15, radiusX: 0.42 }
 
-const FADE_MS = 1200
+// How long the layer keeps drawing after the rain or snow stops, while the last of it fades
+const FADE_MS = 600
 // Pixels of cloud width per particle at full strength: heavy rain is dense,
 // heavy snow less so, since each flake is larger and lingers longer
 const SPACING: Record<PrecipKind, number> = { rain: 3, snow: 5 }
 // The share of a full sky that still falls at the lightest strength
 const LIGHTEST = 0.12
-// Seconds to ease from one strength to the next, so scrubbing never pops
-const EASE_S = 0.8
+// Seconds to ease from one strength to the next, so a change never pops
+const EASE_S = 0.25
+// Seconds for one particle to fade in or out when the sky changes under it. Changes
+// show within this, rather than waiting for the old particles to reach the ground
+const SWAP_S = 0.22
+// Rain is drawn in a few batches of the same brightness, one stroke each, rather than a stroke per drop
+const RAIN_SHADES = 8
 
 type Particle = {
-  kind: PrecipKind; on: boolean
+  kind: PrecipKind; live: boolean; vis: number
   x: number; birth: number; y: number; speed: number
   length: number; size: number; alpha: number
   sway: number; phase: number; freq: number
 }
 
 const blank = (): Particle => ({
-  kind: 'rain', on: false, x: 0, birth: 0, y: 0, speed: 0, length: 0, size: 0, alpha: 0, sway: 0, phase: 0, freq: 0,
+  kind: 'rain', live: false, vis: 0, x: 0, birth: 0, y: 0, speed: 0, length: 0, size: 0, alpha: 0, sway: 0, phase: 0, freq: 0,
 })
 
-// A particle takes the kind and strength of the moment it leaves the cloud, so a
-// change of either drifts in as old ones land and new ones fall.
-// Reduced motion gets a settled sky, so particles scatter along their whole fall
-function spawn(p: Particle, w: number, h: number, kind: PrecipKind, level: number, on: boolean, settled: boolean) {
+// A particle takes the kind and strength of the moment it appears. Most leave the
+// cloud; one that joins mid-fall (settled), because the sky got heavier or changed
+// kind, starts anywhere along the fall so the change shows at once
+function spawn(p: Particle, w: number, h: number, kind: PrecipKind, level: number, settled: boolean) {
   const span = Math.min(w / 2, CLOUD.radiusX * h)
   const dx = (Math.random() * 2 - 1) * span
   // Starts inside the cloud, near its curved underside, so it emerges from it
   const edge = Math.sqrt(Math.max(0, 1 - (dx / (CLOUD.radiusX * h)) ** 2))
   p.kind = kind
-  p.on = on
+  p.live = true
   p.x = w / 2 + dx
   p.birth = (CLOUD.y + CLOUD.radiusY * edge * (0.3 + Math.random() * 0.7)) * h
-  p.y = settled ? p.birth + Math.random() * (h - p.birth) : p.birth
+  p.y = settled ? p.birth + Math.random() * (h - p.birth) * 0.85 : p.birth
   if (kind === 'rain') {
     // Drizzle is short, faint and a touch slower; a downpour long, bright streaks
     p.speed = (0.75 + Math.random() * 0.45) * h * (0.85 + 0.3 * level)
@@ -56,31 +62,27 @@ function spawn(p: Particle, w: number, h: number, kind: PrecipKind, level: numbe
   }
 }
 
-function draw(ctx: CanvasRenderingContext2D, p: Particle, h: number) {
-  if (!p.on) return
-  // Fades in as it leaves the cloud and out before it reaches the ground
+// How visible a particle is: fading in as it leaves the cloud, out before it reaches
+// the ground, and in or out as the sky changes under it
+function opacity(p: Particle, h: number) {
   const out = (p.y - p.birth) / (h - p.birth)
-  const fade = Math.min(1, out / 0.05, (1 - out) / 0.35)
-  if (fade <= 0) return
-  if (p.kind === 'rain') {
-    ctx.globalAlpha = p.alpha * fade
-    ctx.lineWidth = p.size
-    ctx.beginPath()
-    ctx.moveTo(p.x, p.y)
-    ctx.lineTo(p.x - p.length * 0.08, p.y + p.length)
-    ctx.stroke()
-    return
-  }
-  const x = p.x + Math.sin(p.phase) * p.sway
-  // A soft halo under a brighter core reads as a flake, not a dot
-  ctx.globalAlpha = p.alpha * fade * 0.3
-  ctx.beginPath()
-  ctx.arc(x, p.y, p.size * 2, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.globalAlpha = p.alpha * fade
-  ctx.beginPath()
-  ctx.arc(x, p.y, p.size, 0, Math.PI * 2)
-  ctx.fill()
+  return p.alpha * p.vis * Math.max(0, Math.min(1, out / 0.05, (1 - out) / 0.35))
+}
+
+// A flake drawn once, soft halo under a brighter core, then stamped for every flake:
+// far cheaper than two arcs each
+const FLAKE_PX = 64
+function flakeSprite() {
+  const c = document.createElement('canvas')
+  c.width = c.height = FLAKE_PX
+  const g = c.getContext('2d')!
+  const r = FLAKE_PX / 2
+  g.fillStyle = '#f4f8ff'
+  g.globalAlpha = 0.3
+  g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.fill()
+  g.globalAlpha = 1
+  g.beginPath(); g.arc(r, r, r / 2, 0, Math.PI * 2); g.fill()
+  return c
 }
 
 // Rain or snow falling from the scene's clouds, drawn over the sky and behind the
@@ -101,6 +103,8 @@ export function Precipitation({ kind, level, still }: { kind: PrecipKind | null;
     let w = 0
     let h = 0
     let pool: Particle[] = []
+    const flake = flakeSprite()
+    const shades: Particle[][] = Array.from({ length: RAIN_SHADES }, () => [])
     let shown = want.current.level
     let span = 0
     // How many of the pool fall now, for a kind at a strength
@@ -114,7 +118,6 @@ export function Precipitation({ kind, level, still }: { kind: PrecipKind | null;
       el.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#e4ecf8'
-      ctx.fillStyle = '#f4f8ff'
       ctx.lineCap = 'round'
       span = Math.min(w, CLOUD.radiusX * h * 2)
       // Sized for the densest sky; a lighter one leaves the rest idle
@@ -122,13 +125,37 @@ export function Precipitation({ kind, level, still }: { kind: PrecipKind | null;
       const n = count(k, lv)
       pool = Array.from({ length: Math.round(span / Math.min(...Object.values(SPACING))) }, (_, i) => {
         const p = blank()
-        spawn(p, w, h, k, lv, active && i < n, true)
+        if (active && i < n) { spawn(p, w, h, k, lv, true); p.vis = 1 }
         return p
       })
     }
     const paint = () => {
       ctx.clearRect(0, 0, w, h)
-      for (const p of pool) draw(ctx, p, h)
+      for (const s of shades) s.length = 0
+      for (const p of pool) {
+        if (!p.live) continue
+        const a = opacity(p, h)
+        if (a <= 0.01) continue
+        if (p.kind === 'rain') {
+          shades[Math.min(RAIN_SHADES - 1, Math.floor(a * RAIN_SHADES))].push(p)
+          continue
+        }
+        const size = p.size * 4
+        ctx.globalAlpha = a
+        ctx.drawImage(flake, p.x + Math.sin(p.phase) * p.sway - size / 2, p.y - size / 2, size, size)
+      }
+      for (let i = 0; i < RAIN_SHADES; i++) {
+        const batch = shades[i]
+        if (!batch.length) continue
+        ctx.globalAlpha = (i + 0.5) / RAIN_SHADES
+        ctx.lineWidth = batch[0].size
+        ctx.beginPath()
+        for (const p of batch) {
+          ctx.moveTo(p.x, p.y)
+          ctx.lineTo(p.x - p.length * 0.08, p.y + p.length)
+        }
+        ctx.stroke()
+      }
     }
 
     let id = 0
@@ -137,16 +164,34 @@ export function Precipitation({ kind, level, still }: { kind: PrecipKind | null;
     let quietSince = 0
     const step = (now: number) => {
       // A long gap means the tab was away, so don't jump the particles
-      const dt = Math.min(0.05, (now - last) / 1000)
+      const dt = Math.min(0.1, (now - last) / 1000)
       last = now
       const { kind: k, level: lv, active } = want.current
       shown += (lv - shown) * (1 - Math.exp(-dt / EASE_S))
       const n = active ? count(k, shown) : 0
+      const fade = dt / SWAP_S
       for (let i = 0; i < pool.length; i++) {
         const p = pool[i]
+        // The first n of the pool fall; the rest sit idle until the sky gets heavier
+        const slot = i < n
+        if (!p.live) {
+          // Joins mid-fall, fading in, so a heavier sky fills in at once
+          if (slot) { spawn(p, w, h, k, shown, true); p.vis = 0 }
+          continue
+        }
         p.y += p.speed * dt
         if (p.kind === 'snow') p.phase += p.freq * dt
-        if (p.y >= h) spawn(p, w, h, k, shown, i < n, false)
+        const keep = slot && p.kind === k
+        p.vis = keep ? Math.min(1, p.vis + fade) : Math.max(0, p.vis - fade)
+        if (p.y >= h) {
+          // Landed: the next one leaves the cloud as the sky is now
+          if (slot) { spawn(p, w, h, k, shown, false); p.vis = 1 }
+          else p.live = false
+        } else if (!keep && p.vis <= 0) {
+          // Faded out because the sky lightened or changed kind: replaced at once, or retired
+          if (slot) { spawn(p, w, h, k, shown, true); p.vis = 0 }
+          else p.live = false
+        }
       }
       paint()
       // Once the layer has faded out there's nothing left to draw

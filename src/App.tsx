@@ -74,7 +74,7 @@ export default function App() {
   return (
     <>
       <Sky tod={tod} cond={currentCond} />
-      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} precip={scenePrecip} lat={location.lat} />
+      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} precip={scenePrecip} lat={location.lat} scrubbing={scrubPreview !== null} />
 
       {loading && (
         <div className="center-state">
