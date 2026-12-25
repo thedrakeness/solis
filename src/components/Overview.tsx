@@ -5,7 +5,7 @@ import { formatTemp, formatHour, isNightTod, localIso, todAt, condLabel, describ
 import { Icons, CondIcon } from './Icons'
 import { LocationSearch } from './LocationSearch'
 import { MobileTimeScrubber } from './MobileTimeScrubber'
-import { MobileDetailsSheet } from './MobileDetailsSheet'
+import { MobileDetailsCard } from './MobileDetailsCard'
 import { RollingNumber } from './RollingNumber'
 
 interface Props {
@@ -22,7 +22,8 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
   const [scrubIdx, setScrubIdx] = useState<number | null>(null)
   // Scrub hour by hour across the next 12 hours, or day by day across the next 10
   const [scrubMode, setScrubMode] = useState<'hourly' | 'daily'>('hourly')
-  const [detailsOpen, setDetailsOpen] = useState(false)
+  // "More details" in the hero scrolls down to the details card
+  const detailsRef = useRef<HTMLDivElement>(null)
 
   const scrubberRef = useRef<HTMLDivElement>(null)
   const [scrubberH, setScrubberH] = useState<number | null>(null)
@@ -138,8 +139,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                   <button
                     type="button"
                     className="mob-details-btn"
-                    onClick={() => setDetailsOpen(true)}
-                    aria-haspopup="dialog"
+                    onClick={() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   >
                     More details
                   </button>
@@ -176,7 +176,18 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
             />
           </div>
 
-          {/* Card 2: Hour-by-hour forecast */}
+          {/* Card 2: details, the first thing below the fold */}
+          <div className="mob-snap-details" ref={detailsRef}>
+            <MobileDetailsCard
+              current={current}
+              displayed={displayed}
+              sun={data.sun[0]}
+              timeLabel={scrubLabel ?? 'Next hour'}
+              unit={unit}
+            />
+          </div>
+
+          {/* Card 3: Hour-by-hour forecast */}
           <div className="mob-snap-hourly">
             <div className="mob-snap-card-inner panel">
               <div className="mob-card-head">
@@ -189,7 +200,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
             </div>
           </div>
 
-          {/* Card 3: 7-day */}
+          {/* Card 4: 7-day */}
           <div className="mob-snap-7day">
             <div className="mob-snap-card-inner panel">
               <div className="mob-card-head">
@@ -203,15 +214,6 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
           </div>
         </div>
 
-        <MobileDetailsSheet
-          open={detailsOpen}
-          onClose={() => setDetailsOpen(false)}
-          current={current}
-          displayed={displayed}
-          sun={data.sun[0]}
-          timeLabel={scrubLabel ?? 'Now'}
-          unit={unit}
-        />
       </div>
 
       {/* ===== DESKTOP LAYOUT ===== */}

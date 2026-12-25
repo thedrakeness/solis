@@ -1130,39 +1130,6 @@ button { font-family: inherit; }
   }
   .sheet-option:last-child { border-bottom: none; }
   .sheet-option:hover { color: var(--fg); background: rgba(255,255,255,0.04); }
-  .details-list {
-    margin: 0;
-    padding: 8px 0 40px;
-  }
-  .details-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 18px 28px;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
-  }
-  .details-row:last-child { border-bottom: none; }
-  .details-label {
-    font-size: 11px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--fg);
-  }
-  .details-value {
-    margin: 0;
-    text-align: right;
-    font-size: 16px;
-    font-weight: 500;
-    color: var(--fg);
-  }
-  .details-note {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    color: rgba(255,255,255,0.5);
-  }
   .sheet-option.active {
     color: var(--fg);
     background: rgba(var(--accent-rgb),0.08);
@@ -1797,6 +1764,78 @@ button { font-family: inherit; }
     .time-scrub-knob, .time-scrub-fill { transition: none; }
   }
 
+
+  /* Details card — the first thing below the fold. Short enough, even opened,
+     that the next 6 hours still show beneath it */
+  .mob-snap-details {
+    scroll-snap-align: start;
+    padding: 16px 16px 0;
+    box-sizing: border-box;
+  }
+  .mob-snap-details .mob-snap-card-inner { height: auto; padding-bottom: 6px; }
+  .details-list { margin: 0; padding: 0 4px; }
+  .details-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 0;
+    border-top: 1px solid rgba(255,255,255,0.07);
+  }
+  .details-label {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.72);
+  }
+  .details-value {
+    margin: 0;
+    text-align: right;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+  .details-note {
+    margin-right: 10px;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.5);
+  }
+  /* The rest of the rows ease open: the row track grows from nothing to their height */
+  .details-more {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .details-more.open { grid-template-rows: 1fr; }
+  .details-more-inner { min-height: 0; overflow: hidden; }
+  .details-more:not(.open) .details-more-inner { visibility: hidden; transition: visibility 0s 0.32s; }
+  .details-toggle {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: calc(100% - 8px);
+    margin: 0 4px;
+    padding: 12px 0 8px;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid rgba(255,255,255,0.07);
+    color: rgba(255,255,255,0.72);
+    font-family: var(--sans);
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .details-toggle svg { transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+  .details-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) {
+    .details-more, .details-toggle svg { transition: none; }
+  }
 
   /* Hourly snap card — sized to its tiles so the 7-day card previews below */
   .mob-snap-hourly {
