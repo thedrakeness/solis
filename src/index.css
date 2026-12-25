@@ -1416,26 +1416,6 @@ button { font-family: inherit; }
   .ov-meta-date { display: none; }
 
   .ov-stats { display: none; }
-  .mob-details-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    margin-top: 14px;
-    padding: 8px 16px;
-    border-radius: 999px;
-    background: var(--hero-btn, rgba(255,255,255,0.10));
-    border: 1px solid var(--hero-btn-line, rgba(255,255,255,0.22));
-    color: var(--hero-fg, var(--fg));
-    font-family: var(--sans);
-    font-size: 11px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    cursor: pointer;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    transition: background 0.15s, opacity 0.2s ease, color 0.4s, border-color 0.4s;
-  }
-  .mob-details-btn:active { background: var(--hero-btn-active, rgba(255,255,255,0.18)); }
   .stat { padding: 10px 8px; }
   .stat-label { font-size: 9px; letter-spacing: 0.14em; }
   .stat-val { font-size: 36px; }
@@ -1574,9 +1554,6 @@ button { font-family: inherit; }
   .scene-ready .app.scene-day .mob-hero-group,
   :root:not(.scene-ready) .app.sky-day .mob-hero-group {
     --hero-fg: #0b1120;
-    --hero-btn: rgba(255,255,255,0.24);
-    --hero-btn-line: rgba(11,17,32,0.26);
-    --hero-btn-active: rgba(255,255,255,0.4);
     --accent-rgb: 255, 255, 255;
   }
   .mob-overview .ov-temp,

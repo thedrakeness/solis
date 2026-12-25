@@ -22,8 +22,6 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
   const [scrubIdx, setScrubIdx] = useState<number | null>(null)
   // Scrub hour by hour across the next 12 hours, or day by day across the next 10
   const [scrubMode, setScrubMode] = useState<'hourly' | 'daily'>('hourly')
-  // "More details" in the hero scrolls down to the details card
-  const detailsRef = useRef<HTMLDivElement>(null)
 
   const scrubberRef = useRef<HTMLDivElement>(null)
   const [scrubberH, setScrubberH] = useState<number | null>(null)
@@ -136,13 +134,6 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
                       : <span className="ov-cond-feels">Feels like {formatTemp(current.feelsLike, unit)}°</span>
                     }
                   </div>
-                  <button
-                    type="button"
-                    className="mob-details-btn"
-                    onClick={() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  >
-                    More details
-                  </button>
                 </div>
                 <div className="ov-icon-wrap text-[rgba(243,247,251,0.85)]">
                   <CondIcon cond={displayed.condition} size={96} night={night} />
@@ -177,7 +168,7 @@ export function Overview({ data, unit, onGoTab, location, onSelectLocation, onSc
           </div>
 
           {/* Card 2: details, the first thing below the fold */}
-          <div className="mob-snap-details" ref={detailsRef}>
+          <div className="mob-snap-details">
             <MobileDetailsCard
               current={current}
               displayed={displayed}
