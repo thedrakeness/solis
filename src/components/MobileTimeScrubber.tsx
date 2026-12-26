@@ -139,8 +139,10 @@ export function MobileTimeScrubber({ labels, scrubIdx, onScrub, ariaLabel }: Pro
           ))}
           <div className="time-scrub-knob" ref={knob}>
             <div className="time-scrub-chip">{label}</div>
-            <span className="time-scrub-reticle" />
-            <span className="time-scrub-core" />
+            <div className="time-scrub-grip">
+              <span className="time-scrub-reticle" />
+              <span className="time-scrub-core" />
+            </div>
           </div>
         </div>
       </div>
