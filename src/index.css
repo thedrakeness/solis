@@ -976,6 +976,12 @@ button { font-family: inherit; }
    so the two are never on screen together */
 .app { transition: opacity 0.9s ease 0.7s; }
 .app.app--intro { opacity: 0; transition: none; }
+/* So do the 3D scene and the CSS sky's sun, stars, rain and snow: the intro
+   uncovers only the sky's colour */
+html.intro .weather-scene,
+html.intro .sky > * { opacity: 0 !important; transition: none !important; }
+html.intro-exit .weather-scene,
+html.intro-exit .sky > * { transition: opacity 0.9s ease 0.7s !important; }
 @media (prefers-reduced-motion: reduce) {
   .splash--exit .splash-glyph { transform: none; filter: none; }
 }

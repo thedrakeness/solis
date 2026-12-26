@@ -45,6 +45,22 @@ export default function App() {
   }, [])
   const onIntroExit = useCallback(() => setIntro('exiting'), [])
   const onIntroDone = useCallback(() => setIntro('off'), [])
+  // The sun, moon, clouds, stars and rain wait with the app: during the intro only
+  // the sky's colour shows. Once the astrolabe has gone they fade in together
+  const [introScene, setIntroScene] = useState<'hidden' | 'showing' | 'shown'>('hidden')
+  useEffect(() => {
+    if (intro === 'exiting') setIntroScene('showing')
+  }, [intro])
+  useEffect(() => {
+    if (introScene !== 'showing') return
+    const t = setTimeout(() => setIntroScene('shown'), 2000)
+    return () => clearTimeout(t)
+  }, [introScene])
+  useEffect(() => {
+    const root = document.documentElement.classList
+    root.toggle('intro', introScene === 'hidden')
+    root.toggle('intro-exit', introScene === 'showing')
+  }, [introScene])
 
   const [time, setTime] = useState(new Date())
   useEffect(() => {
