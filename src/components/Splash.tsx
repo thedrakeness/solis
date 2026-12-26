@@ -3,8 +3,8 @@ import GlyphLoader from './GlyphLoader'
 
 // First-load intro. The astrolabe turns over a still twilight sky. Once the
 // forecast and the 3D sky are ready, the twilight fades away to the live sky
-// behind it. Then the astrolabe swells and dissolves into it while the app
-// fades in.
+// behind it. Then the astrolabe shrinks and fades into it, just before the
+// app fades in.
 type Phase = 'hold' | 'reveal' | 'exit'
 
 // Long enough to read as an intro rather than a flash
@@ -12,7 +12,7 @@ const MIN_HOLD_MS = 900
 // A beat for the sky to take on the forecast's weather before it's uncovered
 const SETTLE_BEAT_MS = 250
 export const REVEAL_MS = 1100
-// The astrolabe starts to swell while the twilight is still fading away
+// The astrolabe starts to shrink while the twilight is still fading away
 const EXIT_AFTER_MS = 800
 export const EXIT_MS = 1000
 
