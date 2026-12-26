@@ -557,15 +557,25 @@ async function hasWebGPU() {
 const STORM_RAIN = 0.85
 
 // scrubbing: the time scrubber is previewing an hour or a day, so changes keep up with the finger
-export function WeatherScene({ tod, cond, cover, precip, lat, scrubbing = false }: { tod: TOD; cond: Condition; cover: number; precip: number; lat: number; scrubbing?: boolean }) {
+// onSettled: called once, when the sky is fully drawn or when this device can't show it
+export function WeatherScene({ tod, cond, cover, precip, lat, scrubbing = false, onSettled }: { tod: TOD; cond: Condition; cover: number; precip: number; lat: number; scrubbing?: boolean; onSettled?: () => void }) {
   const app = useRef<Application | null>(null)
   const [ready, setReady] = useState(false)
   const [supported, setSupported] = useState(false)
   const [slots, setSlots] = useState<Slots | null>(null)
 
+  const settled = useRef(onSettled)
+  settled.current = onSettled
+  const reportSettled = () => { settled.current?.(); settled.current = undefined }
+
   useEffect(() => {
     let live = true
-    hasWebGPU().then(ok => { if (live) setSupported(ok) })
+    hasWebGPU().then(ok => {
+      if (!live) return
+      setSupported(ok)
+      // The CSS sky stands in, and it's already drawn
+      if (!ok) reportSettled()
+    })
     return () => { live = false }
   }, [])
 
@@ -621,6 +631,7 @@ export function WeatherScene({ tod, cond, cover, precip, lat, scrubbing = false 
       styleSun(a)
       settledScenes.add(a)
       fadeSky(a, latest.current.cond, latest.current.cover, latest.current.tod, reducedMotion() ? 0 : 400, skyAlphas.current, skyFrame.current)
+      setTimeout(reportSettled, reducedMotion() ? 0 : 400)
     })
   }
 

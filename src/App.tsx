@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import type { Tab, Unit, Location, Condition } from './types'
 import { localIso, todAt, isNightTod } from './lib/utils'
 import { skyTopColor } from './lib/sky'
 import { Sky } from './components/Sky'
 import GlyphLoader from './components/GlyphLoader'
+import { Splash } from './components/Splash'
 import { WeatherScene } from './components/WeatherScene'
 import { Overview } from './components/Overview'
 import { Hourly } from './components/Hourly'
@@ -32,6 +33,18 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const { weather, loading, error, reload } = useWeather(location, unit)
+
+  // First-load intro: holds until the forecast is in and the sky is drawn.
+  // The scene gets a deadline, so a slow or failed load can't keep it up
+  const [intro, setIntro] = useState<'on' | 'exiting' | 'off'>('on')
+  const [sceneSettled, setSceneSettled] = useState(false)
+  const onSceneSettled = useCallback(() => setSceneSettled(true), [])
+  useEffect(() => {
+    const t = setTimeout(() => setSceneSettled(true), 8000)
+    return () => clearTimeout(t)
+  }, [])
+  const onIntroExit = useCallback(() => setIntro('exiting'), [])
+  const onIntroDone = useCallback(() => setIntro('off'), [])
 
   const [time, setTime] = useState(new Date())
   useEffect(() => {
@@ -74,9 +87,11 @@ export default function App() {
   return (
     <>
       <Sky tod={tod} cond={currentCond} />
-      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} precip={scenePrecip} lat={location.lat} scrubbing={scrubPreview !== null} />
+      <WeatherScene tod={sceneTod} cond={sceneCond} cover={sceneCover} precip={scenePrecip} lat={location.lat} scrubbing={scrubPreview !== null} onSettled={onSceneSettled} />
 
-      {loading && (
+      {intro !== 'off' && <Splash ready={!loading && sceneSettled} onExit={onIntroExit} onDone={onIntroDone} />}
+
+      {loading && intro === 'off' && (
         <div className="center-state">
           <div className="spinner" />
           <GlyphLoader />
@@ -92,7 +107,7 @@ export default function App() {
       )}
 
       {!loading && !error && weather && (
-        <div className={`app${night ? ' is-night' : ''}${sceneDay ? ' scene-day' : ''}${skyDay ? ' sky-day' : ''}`}>
+        <div className={`app${intro === 'on' ? ' app--intro' : ''}${night ? ' is-night' : ''}${sceneDay ? ' scene-day' : ''}${skyDay ? ' sky-day' : ''}`}>
           {/* Mobile top bar */}
           <div className="mobile-bar" style={{ background: skyTopColor(tod, currentCond) }}>
             <div className="mobile-brand">SOLIS</div>
